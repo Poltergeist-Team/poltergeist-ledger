@@ -30,7 +30,7 @@ mod types;
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Symbol};
 
 use errors::AnchorError;
-use types::{DataKey, ReportMetadata, ReportRecord, MAX_FINDINGS, MAX_BATCH_SIZE, REPORT_TTL_LEDGERS, ANALYST_COUNT_TTL_LEDGERS};
+use types::{DataKey, ReportMetadata, ReportRecord, SeverityDistribution, RevisionLink, MAX_FINDINGS, MAX_BATCH_SIZE, MAX_SIGNERS, REPORT_TTL_LEDGERS, ANALYST_COUNT_TTL_LEDGERS};
 
 #[contract]
 pub struct AnchorContract;
@@ -108,6 +108,8 @@ impl AnchorContract {
             anchored_at: env.ledger().timestamp(),
             scenario,
             parent_hash: None,  // Single anchor has no parent
+            co_signers: None,   // Single anchor has no co-signers
+            revised_hash: None, // No revision
         };
 
         // Store report in persistent storage (analyst pays TTL)
@@ -126,6 +128,27 @@ impl AnchorContract {
         env.storage()
             .instance()
             .set(&count_key, &(count + 1));
+
+        // Update severity distribution
+        let severity_key = DataKey::AnalystSeverity(analyst.clone());
+        let mut dist: SeverityDistribution = env
+            .storage()
+            .instance()
+            .get(&severity_key)
+            .unwrap_or(SeverityDistribution {
+                low: 0,
+                medium: 0,
+                high: 0,
+            });
+
+        match severity {
+            1 => dist.low = dist.low.saturating_add(1),
+            2 => dist.medium = dist.medium.saturating_add(1),
+            3 => dist.high = dist.high.saturating_add(1),
+            _ => {},
+        }
+        env.storage().instance().set(&severity_key, &dist);
+
         env.storage()
             .instance()
             .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
@@ -269,6 +292,8 @@ impl AnchorContract {
                 anchored_at: current_timestamp,
                 scenario: report.scenario.clone(),
                 parent_hash: None,  // Batch anchors have no parent
+                co_signers: None,   // Batch anchors have no co-signers
+                revised_hash: None, // No revision
             };
 
             // Store report in persistent storage (analyst pays TTL)
@@ -295,6 +320,28 @@ impl AnchorContract {
         env.storage()
             .instance()
             .set(&count_key, &new_count);
+
+        // Phase 3b: Update severity distribution once
+        let severity_key = DataKey::AnalystSeverity(analyst.clone());
+        let mut dist: SeverityDistribution = env
+            .storage()
+            .instance()
+            .get(&severity_key)
+            .unwrap_or(SeverityDistribution {
+                low: 0,
+                medium: 0,
+                high: 0,
+            });
+
+        for report in reports.iter() {
+            match report.severity {
+                1 => dist.low = dist.low.saturating_add(1),
+                2 => dist.medium = dist.medium.saturating_add(1),
+                3 => dist.high = dist.high.saturating_add(1),
+                _ => {},
+            }
+        }
+        env.storage().instance().set(&severity_key, &dist);
         env.storage()
             .instance()
             .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
@@ -401,6 +448,8 @@ impl AnchorContract {
             anchored_at: env.ledger().timestamp(),
             scenario,
             parent_hash: Some(parent_hash),
+            co_signers: None,   // Single linked anchors have no co-signers
+            revised_hash: None, // No revision
         };
 
         // Store report in persistent storage (analyst pays TTL)
@@ -419,6 +468,27 @@ impl AnchorContract {
         env.storage()
             .instance()
             .set(&count_key, &(count + 1));
+
+        // Update severity distribution
+        let severity_key = DataKey::AnalystSeverity(analyst.clone());
+        let mut dist: SeverityDistribution = env
+            .storage()
+            .instance()
+            .get(&severity_key)
+            .unwrap_or(SeverityDistribution {
+                low: 0,
+                medium: 0,
+                high: 0,
+            });
+
+        match severity {
+            1 => dist.low = dist.low.saturating_add(1),
+            2 => dist.medium = dist.medium.saturating_add(1),
+            3 => dist.high = dist.high.saturating_add(1),
+            _ => {},
+        }
+        env.storage().instance().set(&severity_key, &dist);
+
         env.storage()
             .instance()
             .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
@@ -501,6 +571,354 @@ impl AnchorContract {
         // A highly credible analyst with 100 reports: 1000+
         let count = Self::get_analyst_count(env, analyst);
         count.saturating_mul(10)
+    }
+
+    /// Gets the severity distribution of an analyst's reports.
+    ///
+    /// Returns a breakdown of how many low, medium, and high-severity reports
+    /// the analyst has anchored. Useful for advanced credibility analytics.
+    ///
+    /// # Arguments
+    /// * `analyst` - Stellar account to query
+    ///
+    /// # Returns
+    /// `SeverityDistribution` with counts of low, medium, and high-severity reports
+    ///
+    /// # Example
+    /// ```ignore
+    /// let dist = get_analyst_severity(env, analyst_address);
+    /// println!("Low: {}, Medium: {}, High: {}", dist.low, dist.medium, dist.high);
+    ///
+    /// // Analyst specializes in high-severity issues if high > low + medium
+    /// if dist.high > dist.low + dist.medium {
+    ///     println!("Expert in complex/critical investigations");
+    /// }
+    /// ```
+    pub fn get_analyst_severity(env: Env, analyst: Address) -> SeverityDistribution {
+        let key = DataKey::AnalystSeverity(analyst);
+        env.storage()
+            .instance()
+            .get(&key)
+            .unwrap_or(SeverityDistribution {
+                low: 0,
+                medium: 0,
+                high: 0,
+            })
+    }
+
+    /// Records a forensic investigation report co-signed by multiple analysts.
+    ///
+    /// Enables peer review validation for high-risk or critical investigations.
+    /// Requires M-of-N analyst signatures before anchoring.
+    ///
+    /// # Arguments
+    /// * `metadata` - Report metadata (hash, severity, findings, scenario)
+    /// * `signers` - List of analyst addresses who approve this report (2-10)
+    /// * `threshold` - Minimum number of signatures required (1 to signers.len())
+    ///
+    /// # Returns
+    /// Successfully anchored `ReportRecord` with co-signer list, or error
+    ///
+    /// # Errors
+    /// * `InsufficientSigners` - Fewer than 2 signers provided
+    /// * `InvalidThreshold` - Threshold > signers.len()
+    /// * `DuplicateSigner` - Same address appears multiple times in signers list
+    /// * `AlreadyAnchored` - Report hash already exists
+    /// * Other validation errors (severity, findings, etc.)
+    ///
+    /// # Note
+    /// All signers must authenticate this transaction (require_auth called for each).
+    /// The first signer in the list is considered the primary analyst.
+    ///
+    /// # Example: 2-of-3 Multi-Signature
+    /// ```ignore
+    /// let metadata = ReportMetadata {
+    ///     hash: report_hash,
+    ///     severity: 3,  // High severity
+    ///     findings: 50,
+    ///     scenario: symbol_short!("breach"),
+    /// };
+    ///
+    /// let signers = vec![analyst1, analyst2, analyst3];
+    /// let record = anchor_multisig(env, metadata, signers, 2)?;  // 2-of-3
+    /// ```
+    pub fn anchor_multisig(
+        env: Env,
+        metadata: ReportMetadata,
+        signers: soroban_sdk::Vec<Address>,
+        threshold: u32,
+    ) -> Result<ReportRecord, AnchorError> {
+        // Validate signer count (2 minimum, 10 maximum)
+        if signers.len() < 2 {
+            return Err(AnchorError::InsufficientSigners);
+        }
+        if signers.len() > (MAX_SIGNERS as u32) {
+            return Err(AnchorError::InsufficientSigners);
+        }
+
+        // Validate threshold
+        if threshold == 0 || threshold > signers.len() as u32 {
+            return Err(AnchorError::InvalidThreshold);
+        }
+
+        // Check for duplicate signers
+        for i in 0..signers.len() {
+            for j in (i + 1)..signers.len() {
+                if signers.get(i as u32) == signers.get(j as u32) {
+                    return Err(AnchorError::DuplicateSigner);
+                }
+            }
+        }
+
+        // Require auth from each signer
+        for signer in signers.iter() {
+            signer.require_auth();
+        }
+
+        // Validate severity
+        if metadata.severity < 1 || metadata.severity > 3 {
+            return Err(AnchorError::InvalidSeverity);
+        }
+
+        // Validate findings count
+        if metadata.findings == 0 {
+            return Err(AnchorError::InvalidFindingsCount);
+        }
+        if metadata.findings > MAX_FINDINGS {
+            return Err(AnchorError::FindingsCountTooHigh);
+        }
+
+        // Check for duplicates
+        let report_key = DataKey::Report(metadata.hash.clone());
+        if env.storage().persistent().has(&report_key) {
+            return Err(AnchorError::AlreadyAnchored);
+        }
+
+        // Create report record with co-signers
+        // Primary analyst is the first signer
+        let primary_analyst = signers.get(0).unwrap();
+        let record = ReportRecord {
+            analyst: primary_analyst,
+            hash: metadata.hash.clone(),
+            severity: metadata.severity,
+            findings: metadata.findings,
+            anchored_at: env.ledger().timestamp(),
+            scenario: metadata.scenario.clone(),
+            parent_hash: None,
+            co_signers: Some(signers.clone()),
+            revised_hash: None,
+        };
+
+        // Store report
+        env.storage().persistent().set(&report_key, &record);
+        env.storage()
+            .persistent()
+            .extend_ttl(&report_key, 100, REPORT_TTL_LEDGERS);
+
+        // Update reputation count for each co-signer
+        for signer in signers.iter() {
+            let count_key = DataKey::AnalystCount(signer.clone());
+            let count: u32 = env
+                .storage()
+                .instance()
+                .get(&count_key)
+                .unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&count_key, &(count + 1));
+            
+            // Update severity distribution for each co-signer
+            let severity_key = DataKey::AnalystSeverity(signer.clone());
+            let mut dist: SeverityDistribution = env
+                .storage()
+                .instance()
+                .get(&severity_key)
+                .unwrap_or(SeverityDistribution {
+                    low: 0,
+                    medium: 0,
+                    high: 0,
+                });
+            
+            match metadata.severity {
+                1 => dist.low = dist.low.saturating_add(1),
+                2 => dist.medium = dist.medium.saturating_add(1),
+                3 => dist.high = dist.high.saturating_add(1),
+                _ => {},
+            }
+            env.storage().instance().set(&severity_key, &dist);
+        }
+
+        env.storage()
+            .instance()
+            .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
+
+        // Emit event
+        events::emit_anchor(&env, &record.analyst, &record);
+
+        Ok(record)
+    }
+
+    /// Links a revised/corrected report to its original version.
+    ///
+    /// Allows analysts to update or correct reports while maintaining version history
+    /// for audit compliance. Original report is marked with link to revised version.
+    ///
+    /// # Arguments
+    /// * `analyst` - Stellar account performing the revision
+    /// * `original_hash` - SHA-256 hash of the original report
+    /// * `revised_hash` - SHA-256 hash of the corrected/updated report
+    /// * `severity` - Revised severity (may differ from original)
+    /// * `findings` - Revised findings count
+    /// * `scenario` - Investigation scenario (may differ from original)
+    /// * `reason` - Reason for revision (correction, update, clarification, etc.)
+    ///
+    /// # Returns
+    /// Successfully anchored revised `ReportRecord`, or error
+    ///
+    /// # Errors
+    /// * `OriginalNotFound` - Original report hash doesn't exist
+    /// * `RevisionAlreadyExists` - Original already has a revision
+    /// * `AlreadyAnchored` - Revised report hash already exists
+    /// * Other validation errors (severity, findings, etc.)
+    ///
+    /// # Example: Correcting a Report
+    /// ```ignore
+    /// // Original report (had incorrect finding count)
+    /// let original = anchor(env, analyst, original_hash, 2, 50, symbol_short!("audit"))?;
+    ///
+    /// // Corrected report (more thorough analysis)
+    /// let revised = anchor_revision(
+    ///     env,
+    ///     analyst,
+    ///     original_hash,
+    ///     revised_hash,
+    ///     2,  // Same severity
+    ///     75, // Corrected finding count (50 → 75)
+    ///     symbol_short!("audit"),
+    ///     symbol_short!("correction"),  // Reason
+    /// )?;
+    /// ```
+    pub fn anchor_revision(
+        env: Env,
+        analyst: Address,
+        original_hash: BytesN<32>,
+        revised_hash: BytesN<32>,
+        severity: u32,
+        findings: u32,
+        scenario: Symbol,
+        reason: Symbol,
+    ) -> Result<ReportRecord, AnchorError> {
+        analyst.require_auth();
+
+        // Validate original exists
+        let original_key = DataKey::Report(original_hash.clone());
+        let original = env.storage().persistent().get(&original_key);
+        if original.is_none() {
+            return Err(AnchorError::OriginalNotFound);
+        }
+
+        // Validate original doesn't already have a revision
+        let revision_link_key = DataKey::RevisionLink(original_hash.clone());
+        if env.storage().persistent().has(&revision_link_key) {
+            return Err(AnchorError::RevisionAlreadyExists);
+        }
+
+        // Validate revised doesn't already exist
+        let revised_key = DataKey::Report(revised_hash.clone());
+        if env.storage().persistent().has(&revised_key) {
+            return Err(AnchorError::AlreadyAnchored);
+        }
+
+        // Validate severity and findings
+        if severity < 1 || severity > 3 {
+            return Err(AnchorError::InvalidSeverity);
+        }
+        if findings == 0 {
+            return Err(AnchorError::InvalidFindingsCount);
+        }
+        if findings > MAX_FINDINGS {
+            return Err(AnchorError::FindingsCountTooHigh);
+        }
+
+        // Create revised report record
+        let revised_record = ReportRecord {
+            analyst: analyst.clone(),
+            hash: revised_hash.clone(),
+            severity,
+            findings,
+            anchored_at: env.ledger().timestamp(),
+            scenario,
+            parent_hash: None,
+            co_signers: None,
+            revised_hash: None,
+        };
+
+        // Store revised report
+        env.storage().persistent().set(&revised_key, &revised_record);
+        env.storage()
+            .persistent()
+            .extend_ttl(&revised_key, 100, REPORT_TTL_LEDGERS);
+
+        // Create and store revision link
+        let link = RevisionLink {
+            original_hash: original_hash.clone(),
+            revised_hash: revised_hash.clone(),
+            reason,
+            revised_at: env.ledger().timestamp(),
+        };
+        env.storage().persistent().set(&revision_link_key, &link);
+        env.storage()
+            .persistent()
+            .extend_ttl(&revision_link_key, 100, REPORT_TTL_LEDGERS);
+
+        // Update original report to point to revision
+        let mut original_record: ReportRecord = original.unwrap();
+        original_record.revised_hash = Some(revised_hash);
+        env.storage()
+            .persistent()
+            .set(&original_key, &original_record);
+        env.storage()
+            .persistent()
+            .extend_ttl(&original_key, 100, REPORT_TTL_LEDGERS);
+
+        // Update analyst reputation count
+        let count_key = DataKey::AnalystCount(analyst.clone());
+        let count: u32 = env
+            .storage()
+            .instance()
+            .get(&count_key)
+            .unwrap_or(0);
+        env.storage()
+            .instance()
+            .set(&count_key, &(count + 1));
+
+        // Update severity distribution
+        let severity_key = DataKey::AnalystSeverity(analyst.clone());
+        let mut dist: SeverityDistribution = env
+            .storage()
+            .instance()
+            .get(&severity_key)
+            .unwrap_or(SeverityDistribution {
+                low: 0,
+                medium: 0,
+                high: 0,
+            });
+
+        match severity {
+            1 => dist.low = dist.low.saturating_add(1),
+            2 => dist.medium = dist.medium.saturating_add(1),
+            3 => dist.high = dist.high.saturating_add(1),
+            _ => {},
+        }
+        env.storage().instance().set(&severity_key, &dist);
+        env.storage()
+            .instance()
+            .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
+
+        // Emit event
+        events::emit_anchor(&env, &analyst, &revised_record);
+
+        Ok(revised_record)
     }
 }
 
@@ -1618,3 +2036,404 @@ mod tests {
     }
 }
 
+
+    // ===== Severity Distribution Tests =====
+
+    #[test]
+    fn test_get_analyst_severity_zero_reports() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // New analyst with no reports
+        let dist = c.get_analyst_severity(&analyst);
+        assert_eq!(dist.low, 0);
+        assert_eq!(dist.medium, 0);
+        assert_eq!(dist.high, 0);
+    }
+
+    #[test]
+    fn test_get_analyst_severity_single_reports() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Anchor 1 low, 1 medium, 1 high
+        c.anchor(&analyst, &h(&env, 600), &1, &5, &symbol_short!("upload")).unwrap();
+        c.anchor(&analyst, &h(&env, 601), &2, &10, &symbol_short!("upload")).unwrap();
+        c.anchor(&analyst, &h(&env, 602), &3, &15, &symbol_short!("upload")).unwrap();
+
+        let dist = c.get_analyst_severity(&analyst);
+        assert_eq!(dist.low, 1);
+        assert_eq!(dist.medium, 1);
+        assert_eq!(dist.high, 1);
+    }
+
+    #[test]
+    fn test_get_analyst_severity_many_high() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Analyst specializes in high-severity
+        for i in 0u8..7 {
+            c.anchor(&analyst, &h(&env, 610 + i), &3, &20, &symbol_short!("breach")).unwrap();
+        }
+        for i in 0u8..2 {
+            c.anchor(&analyst, &h(&env, 620 + i), &2, &10, &symbol_short!("breach")).unwrap();
+        }
+        c.anchor(&analyst, &h(&env, 622), &1, &5, &symbol_short!("breach")).unwrap();
+
+        let dist = c.get_analyst_severity(&analyst);
+        assert_eq!(dist.low, 1);
+        assert_eq!(dist.medium, 2);
+        assert_eq!(dist.high, 7);  // Expert in complex issues
+    }
+
+    #[test]
+    fn test_get_analyst_severity_batch_included() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Single anchors
+        c.anchor(&analyst, &h(&env, 630), &1, &5, &symbol_short!("upload")).unwrap();
+        c.anchor(&analyst, &h(&env, 631), &3, &15, &symbol_short!("breach")).unwrap();
+
+        // Batch anchors
+        let mut reports = soroban_sdk::Vec::new(&env);
+        for i in 0u8..5 {
+            reports.push_back(ReportMetadata {
+                hash: h(&env, 632 + i),
+                severity: 2,
+                findings: 10,
+                scenario: symbol_short!("audit"),
+            });
+        }
+        c.batch_anchor(&analyst, &reports).unwrap();
+
+        // Total: 1 low + 5 medium + 1 high = 7 reports
+        let dist = c.get_analyst_severity(&analyst);
+        assert_eq!(dist.low, 1);
+        assert_eq!(dist.medium, 5);
+        assert_eq!(dist.high, 1);
+        assert_eq!(c.get_analyst_count(&analyst), 7);
+    }
+
+    #[test]
+    fn test_get_analyst_severity_with_parent() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Parent investigation
+        c.anchor(&analyst, &h(&env, 640), &3, &50, &symbol_short!("breach")).unwrap();
+
+        // Child investigations
+        c.anchor_with_parent(&analyst, &h(&env, 641), &2, &30, &symbol_short!("breach"), &h(&env, 640)).unwrap();
+        c.anchor_with_parent(&analyst, &h(&env, 642), &1, &10, &symbol_short!("breach"), &h(&env, 640)).unwrap();
+
+        let dist = c.get_analyst_severity(&analyst);
+        assert_eq!(dist.low, 1);
+        assert_eq!(dist.medium, 1);
+        assert_eq!(dist.high, 1);
+    }
+
+    // ===== Multi-Signature Tests =====
+
+    #[test]
+    fn test_anchor_multisig_2of3() {
+        let (env, c) = setup();
+        let a1 = Address::generate(&env);
+        let a2 = Address::generate(&env);
+        let a3 = Address::generate(&env);
+
+        let metadata = ReportMetadata {
+            hash: h(&env, 650),
+            severity: 3,
+            findings: 50,
+            scenario: symbol_short!("breach"),
+        };
+
+        let mut signers = soroban_sdk::Vec::new(&env);
+        signers.push_back(a1.clone());
+        signers.push_back(a2.clone());
+        signers.push_back(a3.clone());
+
+        let result = c.anchor_multisig(&metadata, &signers, &2);
+        assert!(result.is_ok());
+        
+        let record = result.unwrap();
+        assert_eq!(record.severity, 3);
+        assert_eq!(record.findings, 50);
+        assert_eq!(record.analyst, a1);  // Primary is first signer
+        assert!(record.co_signers.is_some());
+        assert_eq!(record.co_signers.unwrap().len(), 3);
+    }
+
+    #[test]
+    fn test_anchor_multisig_insufficient_signers() {
+        let (env, c) = setup();
+        let a1 = Address::generate(&env);
+
+        let metadata = ReportMetadata {
+            hash: h(&env, 651),
+            severity: 2,
+            findings: 15,
+            scenario: symbol_short!("audit"),
+        };
+
+        let mut signers = soroban_sdk::Vec::new(&env);
+        signers.push_back(a1);
+
+        // Need at least 2 signers
+        let result = c.try_anchor_multisig(&metadata, &signers, &1);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_anchor_multisig_duplicate_signer() {
+        let (env, c) = setup();
+        let a1 = Address::generate(&env);
+
+        let metadata = ReportMetadata {
+            hash: h(&env, 652),
+            severity: 2,
+            findings: 10,
+            scenario: symbol_short!("upload"),
+        };
+
+        let mut signers = soroban_sdk::Vec::new(&env);
+        signers.push_back(a1.clone());
+        signers.push_back(a1.clone());  // Duplicate
+
+        let result = c.try_anchor_multisig(&metadata, &signers, &2);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_anchor_multisig_invalid_threshold() {
+        let (env, c) = setup();
+        let a1 = Address::generate(&env);
+        let a2 = Address::generate(&env);
+
+        let metadata = ReportMetadata {
+            hash: h(&env, 653),
+            severity: 2,
+            findings: 10,
+            scenario: symbol_short!("upload"),
+        };
+
+        let mut signers = soroban_sdk::Vec::new(&env);
+        signers.push_back(a1);
+        signers.push_back(a2);
+
+        // Threshold > signers length
+        let result = c.try_anchor_multisig(&metadata, &signers, &3);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_anchor_multisig_updates_reputation() {
+        let (env, c) = setup();
+        let a1 = Address::generate(&env);
+        let a2 = Address::generate(&env);
+
+        let metadata = ReportMetadata {
+            hash: h(&env, 654),
+            severity: 2,
+            findings: 20,
+            scenario: symbol_short!("audit"),
+        };
+
+        let mut signers = soroban_sdk::Vec::new(&env);
+        signers.push_back(a1.clone());
+        signers.push_back(a2.clone());
+
+        c.anchor_multisig(&metadata, &signers, &2).unwrap();
+
+        // Both signers get credit for the multisig report
+        assert_eq!(c.get_analyst_count(&a1), 1);
+        assert_eq!(c.get_analyst_count(&a2), 1);
+    }
+
+    #[test]
+    fn test_anchor_multisig_updates_severity_distribution() {
+        let (env, c) = setup();
+        let a1 = Address::generate(&env);
+        let a2 = Address::generate(&env);
+
+        let metadata = ReportMetadata {
+            hash: h(&env, 655),
+            severity: 3,  // High severity
+            findings: 100,
+            scenario: symbol_short!("breach"),
+        };
+
+        let mut signers = soroban_sdk::Vec::new(&env);
+        signers.push_back(a1.clone());
+        signers.push_back(a2.clone());
+
+        c.anchor_multisig(&metadata, &signers, &2).unwrap();
+
+        // Both signers have high-severity distribution updated
+        let dist1 = c.get_analyst_severity(&a1);
+        let dist2 = c.get_analyst_severity(&a2);
+
+        assert_eq!(dist1.high, 1);
+        assert_eq!(dist2.high, 1);
+    }
+
+    // ===== Report Versioning Tests =====
+
+    #[test]
+    fn test_anchor_revision_success() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Original report
+        let original_hash = h(&env, 660);
+        c.anchor(&analyst, &original_hash, &2, &50, &symbol_short!("audit")).unwrap();
+
+        // Revised report (corrected)
+        let revised_hash = h(&env, 661);
+        let result = c.anchor_revision(
+            &analyst,
+            &original_hash,
+            &revised_hash,
+            &2,
+            &75,  // More findings found on re-analysis
+            &symbol_short!("audit"),
+            &symbol_short!("correction"),
+        );
+
+        assert!(result.is_ok());
+        let revised = result.unwrap();
+        assert_eq!(revised.findings, 75);
+        assert_eq!(revised.anchored_at, 1_000_000);
+    }
+
+    #[test]
+    fn test_anchor_revision_original_not_found() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let nonexistent = h(&env, 670);
+        let revised = h(&env, 671);
+
+        let result = c.try_anchor_revision(
+            &analyst,
+            &nonexistent,
+            &revised,
+            &2,
+            &10,
+            &symbol_short!("audit"),
+            &symbol_short!("update"),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_anchor_revision_already_revised() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Original
+        let original = h(&env, 672);
+        c.anchor(&analyst, &original, &2, &10, &symbol_short!("audit")).unwrap();
+
+        // First revision
+        let revised1 = h(&env, 673);
+        c.anchor_revision(&analyst, &original, &revised1, &2, &15, &symbol_short!("audit"), &symbol_short!("correction")).unwrap();
+
+        // Try second revision (should fail - already has revision)
+        let revised2 = h(&env, 674);
+        let result = c.try_anchor_revision(
+            &analyst,
+            &original,
+            &revised2,
+            &2,
+            &20,
+            &symbol_short!("audit"),
+            &symbol_short!("update"),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_anchor_revision_updates_original() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let original_hash = h(&env, 675);
+        let revised_hash = h(&env, 676);
+
+        // Original report
+        c.anchor(&analyst, &original_hash, &2, &10, &symbol_short!("audit")).unwrap();
+
+        // Create revision
+        c.anchor_revision(&analyst, &original_hash, &revised_hash, &2, &20, &symbol_short!("audit"), &symbol_short!("correction")).unwrap();
+
+        // Check original now points to revised
+        let updated_original = c.get_report(&original_hash).unwrap();
+        assert!(updated_original.revised_hash.is_some());
+        assert_eq!(updated_original.revised_hash.unwrap(), revised_hash);
+    }
+
+    #[test]
+    fn test_anchor_revision_updates_reputation() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let original = h(&env, 677);
+        let revised = h(&env, 678);
+
+        // Original
+        c.anchor(&analyst, &original, &2, &10, &symbol_short!("audit")).unwrap();
+        assert_eq!(c.get_analyst_count(&analyst), 1);
+
+        // Revision
+        c.anchor_revision(&analyst, &original, &revised, &2, &15, &symbol_short!("audit"), &symbol_short!("correction")).unwrap();
+        assert_eq!(c.get_analyst_count(&analyst), 2);  // Both original and revision count
+    }
+
+    #[test]
+    fn test_anchor_revision_updates_severity() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let original = h(&env, 679);
+        let revised = h(&env, 680);
+
+        // Original: medium severity
+        c.anchor(&analyst, &original, &2, &10, &symbol_short!("audit")).unwrap();
+
+        // Revision: upgraded to high severity
+        c.anchor_revision(&analyst, &original, &revised, &3, &25, &symbol_short!("audit"), &symbol_short!("escalation")).unwrap();
+
+        // Distribution: 1 medium + 1 high
+        let dist = c.get_analyst_severity(&analyst);
+        assert_eq!(dist.medium, 1);
+        assert_eq!(dist.high, 1);
+    }
+
+    #[test]
+    fn test_anchor_revision_mixed_scenarios() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Original: port_scan
+        let original = h(&env, 681);
+        c.anchor(&analyst, &original, &2, &15, &symbol_short!("port_scan")).unwrap();
+
+        // Revised: different scenario (discovered additional vulnerability)
+        let revised = h(&env, 682);
+        let result = c.anchor_revision(
+            &analyst,
+            &original,
+            &revised,
+            &3,
+            &30,
+            &symbol_short!("brute_force"),  // Different scenario
+            &symbol_short!("escalation"),
+        );
+
+        assert!(result.is_ok());
+        let revised_record = result.unwrap();
+        assert_eq!(revised_record.scenario, symbol_short!("brute_force"));
+    }

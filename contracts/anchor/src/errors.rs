@@ -19,4 +19,16 @@ pub enum AnchorError {
     BatchEmpty = 6,
     /// Parent report hash does not exist on-chain (error code 7)
     ParentNotFound = 7,
+    /// Multi-signature requires 2+ signers (error code 8)
+    InsufficientSigners = 8,
+    /// Multi-signature threshold is invalid (must be <= signers count) (error code 9)
+    InvalidThreshold = 9,
+    /// Multi-signature threshold not met (error code 10)
+    ThresholdNotMet = 10,
+    /// Duplicate signer in multi-signature (error code 11)
+    DuplicateSigner = 11,
+    /// Original report for revision does not exist (error code 12)
+    OriginalNotFound = 12,
+    /// Report already has a revision (error code 13)
+    RevisionAlreadyExists = 13,
 }

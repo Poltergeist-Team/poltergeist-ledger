@@ -1,10 +1,13 @@
-use soroban_sdk::{contracttype, Address, BytesN, Symbol};
+use soroban_sdk::{contracttype, Address, BytesN, Symbol, Vec};
 
 /// Maximum allowed findings count to prevent data corruption
 pub const MAX_FINDINGS: u32 = 1_000_000;
 
 /// Maximum reports per batch operation (limits Soroban tx size)
 pub const MAX_BATCH_SIZE: u32 = 50;
+
+/// Maximum signers for multi-signature (limits Soroban tx size)
+pub const MAX_SIGNERS: u32 = 10;
 
 /// Minimum report TTL in ledgers (~1 year at 6-sec blocks)
 pub const REPORT_TTL_LEDGERS: u32 = 5_184_000;
@@ -43,6 +46,12 @@ pub struct ReportRecord {
     /// Allows linking follow-up reports to original investigations
     /// Example: Initial breach → Follow-up investigation → Final report
     pub parent_hash: Option<BytesN<32>>,
+    /// Optional list of co-signers for multi-signature reports
+    /// None for single-analyst reports, Some for multi-signature peer-reviewed reports
+    pub co_signers: Option<Vec<Address>>,
+    /// Optional link to revised version of this report
+    /// None for original or most recent version, Some if this report has been revised
+    pub revised_hash: Option<BytesN<32>>,
 }
 
 /// Input structure for batch anchoring operations
@@ -60,12 +69,43 @@ pub struct ReportMetadata {
     pub scenario: Symbol,
 }
 
+/// Severity distribution for analyst analytics
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SeverityDistribution {
+    /// Count of low-severity reports (severity = 1)
+    pub low: u32,
+    /// Count of medium-severity reports (severity = 2)
+    pub medium: u32,
+    /// Count of high-severity reports (severity = 3)
+    pub high: u32,
+}
+
+/// Revision metadata linking revised report to original
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RevisionLink {
+    /// SHA-256 hash of the original report
+    pub original_hash: BytesN<32>,
+    /// SHA-256 hash of the revised/new report
+    pub revised_hash: BytesN<32>,
+    /// Reason for revision (correction, update, clarification, etc.)
+    pub reason: Symbol,
+    /// Unix timestamp when revision was anchored
+    pub revised_at: u64,
+}
+
 #[contracttype]
 pub enum DataKey {
     /// Report record indexed by SHA-256 hash (persistent storage, user-paid TTL)
     Report(BytesN<32>),
     /// Count of reports anchored by this analyst (instance storage, contract-paid TTL)
     AnalystCount(Address),
+    /// Severity distribution for analyst (instance storage, contract-paid TTL)
+    /// Format: AnalystSeverity(analyst_address) → SeverityDistribution
+    AnalystSeverity(Address),
+    /// Revision link mapping original hash to revised hash (persistent storage)
+    RevisionLink(BytesN<32>),
     /// Reserved for future governance/admin functions
     Admin,
 }
