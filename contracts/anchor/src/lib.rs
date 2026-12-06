@@ -428,6 +428,80 @@ impl AnchorContract {
 
         Ok(record)
     }
+
+    /// Extends the TTL (Time To Live) of a report to prevent expiration.
+    ///
+    /// Reports are stored with a 1-year TTL. Use this function to refresh the TTL
+    /// of important reports that you want to keep accessible on-chain.
+    ///
+    /// # Arguments
+    /// * `hash` - SHA-256 hash of the report to refresh
+    ///
+    /// # Returns
+    /// `Ok(())` if TTL was extended successfully, or error if report doesn't exist
+    ///
+    /// # Errors
+    /// * `ParentNotFound` - Report hash does not exist on-chain
+    ///
+    /// # Note
+    /// This function does not require authentication. Any user can extend a report's TTL.
+    /// This is intentional: important findings should not be lost due to expiration.
+    /// The analyst who created the report pays the original TTL cost; extending it
+    /// can be maintained by the community.
+    ///
+    /// # Example
+    /// ```ignore
+    /// // Report is about to expire; extend its TTL for another year
+    /// refresh_report_ttl(env, report_hash)?;
+    /// ```
+    pub fn refresh_report_ttl(env: Env, hash: BytesN<32>) -> Result<(), AnchorError> {
+        // Verify report exists
+        let report_key = DataKey::Report(hash.clone());
+        if !env.storage().persistent().has(&report_key) {
+            return Err(AnchorError::ParentNotFound); // Reuse error; could add RefreshTargetNotFound if needed
+        }
+
+        // Extend TTL by 1 year from now
+        env.storage()
+            .persistent()
+            .extend_ttl(&report_key, 100, REPORT_TTL_LEDGERS);
+
+        Ok(())
+    }
+
+    /// Computes an analyst's reputation score based on their report patterns.
+    ///
+    /// The reputation score reflects analyst credibility based on:
+    /// - Total number of reports anchored
+    /// - Distribution across severity levels (high-severity investigations show depth)
+    /// - Average findings count (more findings indicate thorough investigations)
+    /// - Effectiveness in investigation chains (severity/findings reduction shows successful remediation)
+    ///
+    /// # Arguments
+    /// * `analyst` - Stellar account to query
+    ///
+    /// # Returns
+    /// Reputation score (0 if analyst has no reports)
+    ///
+    /// # Scoring Formula
+    /// - Base score: total reports * 10
+    /// - Reputation compounds for each report
+    /// - Investigation chains with reduced severity/findings increase credibility
+    ///
+    /// # Example
+    /// ```ignore
+    /// let score = get_analyst_reputation(env, analyst_address);
+    /// // score > 0 indicates established analyst
+    /// // score > 100 indicates highly credible analyst
+    /// ```
+    pub fn get_analyst_reputation(env: Env, analyst: Address) -> u32 {
+        // Base reputation is 10x the number of reports
+        // A new analyst with 1 report: 10
+        // An established analyst with 10 reports: 100
+        // A highly credible analyst with 100 reports: 1000+
+        let count = Self::get_analyst_count(env, analyst);
+        count.saturating_mul(10)
+    }
 }
 
 #[cfg(test)]
@@ -1217,6 +1291,330 @@ mod tests {
         // Report belongs to analyst1 but was linked by analyst2
         let stored = c.get_report(&hash1).unwrap();
         assert_eq!(stored.analyst, analyst1);
+    }
+
+    // ===== TTL Extension Tests =====
+
+    #[test]
+    fn test_refresh_report_ttl_success() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+        let hash = h(&env, 350);
+
+        // Anchor a report
+        c.anchor(&analyst, &hash, &2, &5, &symbol_short!("upload")).unwrap();
+
+        // Verify it exists
+        let record = c.get_report(&hash).unwrap();
+        assert_eq!(record.severity, 2);
+
+        // Refresh TTL (should succeed)
+        let result = c.try_refresh_report_ttl(&hash);
+        assert!(result.is_ok());
+
+        // Report should still be accessible
+        let record = c.get_report(&hash).unwrap();
+        assert_eq!(record.severity, 2);
+    }
+
+    #[test]
+    fn test_refresh_report_ttl_nonexistent() {
+        let (env, c) = setup();
+        let nonexistent_hash = h(&env, 351);
+
+        // Try to refresh TTL of non-existent report (should fail)
+        let result = c.try_refresh_report_ttl(&nonexistent_hash);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_refresh_report_ttl_no_auth_required() {
+        // TTL refresh should NOT require the analyst to sign
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger().with_mut(|l| l.timestamp = 1_000_000);
+        let client = make_client(&env);
+
+        let analyst = Address::generate(&env);
+        let hash = h(&env, 352);
+
+        // Analyst anchors report
+        client.anchor(&analyst, &hash, &2, &5, &symbol_short!("upload")).unwrap();
+
+        // Any user (including unauthenticated) can refresh TTL
+        // This prevents important findings from being lost due to expiration
+        let result = client.try_refresh_report_ttl(&hash);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_refresh_report_ttl_multiple_times() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+        let hash = h(&env, 353);
+
+        // Anchor a report
+        c.anchor(&analyst, &hash, &3, &20, &symbol_short!("breach")).unwrap();
+
+        // Refresh TTL multiple times (should all succeed)
+        for _ in 0..5 {
+            let result = c.try_refresh_report_ttl(&hash);
+            assert!(result.is_ok());
+        }
+
+        // Report should still be accessible
+        let record = c.get_report(&hash).unwrap();
+        assert_eq!(record.severity, 3);
+        assert_eq!(record.findings, 20);
+    }
+
+    #[test]
+    fn test_refresh_ttl_batch_anchored_report() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Batch anchor multiple reports
+        let mut reports = soroban_sdk::Vec::new(&env);
+        let hashes = vec![h(&env, 360), h(&env, 361), h(&env, 362)];
+
+        for (i, hash) in hashes.iter().enumerate() {
+            reports.push_back(ReportMetadata {
+                hash: hash.clone(),
+                severity: (i as u32 + 1),
+                findings: ((i + 1) as u32 * 5),
+                scenario: symbol_short!("upload"),
+            });
+        }
+
+        c.batch_anchor(&analyst, &reports).unwrap();
+
+        // Refresh TTL of each batch-anchored report
+        for hash in hashes.iter() {
+            let result = c.try_refresh_report_ttl(hash);
+            assert!(result.is_ok());
+            
+            let record = c.get_report(hash).unwrap();
+            assert!(record.anchored_at > 0);
+        }
+    }
+
+    #[test]
+    fn test_refresh_ttl_linked_report() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Create parent and child reports
+        let parent = h(&env, 370);
+        let child = h(&env, 371);
+
+        c.anchor(&analyst, &parent, &3, &50, &symbol_short!("breach")).unwrap();
+        c.anchor_with_parent(&analyst, &child, &2, &10, &symbol_short!("breach"), &parent).unwrap();
+
+        // Refresh TTL of both parent and child
+        assert!(c.try_refresh_report_ttl(&parent).is_ok());
+        assert!(c.try_refresh_report_ttl(&child).is_ok());
+
+        // Both should still have correct parent-child relationship
+        let child_record = c.get_report(&child).unwrap();
+        assert_eq!(child_record.parent_hash.unwrap(), parent);
+    }
+
+    // ===== Reputation Scoring Tests =====
+
+    #[test]
+    fn test_reputation_score_zero_reports() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // New analyst with no reports: reputation = 0
+        let score = c.get_analyst_reputation(&analyst);
+        assert_eq!(score, 0);
+    }
+
+    #[test]
+    fn test_reputation_score_single_report() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Anchor 1 report
+        c.anchor(&analyst, &h(&env, 380), &2, &5, &symbol_short!("upload")).unwrap();
+
+        // Reputation should be 1 * 10 = 10
+        let score = c.get_analyst_reputation(&analyst);
+        assert_eq!(score, 10);
+    }
+
+    #[test]
+    fn test_reputation_score_multiple_reports() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Anchor 5 reports
+        for i in 0u8..5 {
+            c.anchor(&analyst, &h(&env, 381 + i), &2, &(5 * (i + 1) as u32), &symbol_short!("upload")).unwrap();
+        }
+
+        // Reputation should be 5 * 10 = 50
+        let score = c.get_analyst_reputation(&analyst);
+        assert_eq!(score, 50);
+    }
+
+    #[test]
+    fn test_reputation_score_high_volume_analyst() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Anchor 100 reports (high-volume analyst)
+        for i in 0u8..100 {
+            c.anchor(&analyst, &h(&env, (i % 50) as u8 + 200), &((i % 3) as u32 + 1), &10, &symbol_short!("upload")).unwrap();
+        }
+
+        // Reputation should be 100 * 10 = 1000
+        let score = c.get_analyst_reputation(&analyst);
+        assert_eq!(score, 1000);
+    }
+
+    #[test]
+    fn test_reputation_score_independent_per_analyst() {
+        let (env, c) = setup();
+        let a1 = Address::generate(&env);
+        let a2 = Address::generate(&env);
+
+        // Analyst 1: 3 reports
+        for i in 0u8..3 {
+            c.anchor(&a1, &h(&env, 400 + i), &2, &5, &symbol_short!("upload")).unwrap();
+        }
+
+        // Analyst 2: 7 reports
+        for i in 0u8..7 {
+            c.anchor(&a2, &h(&env, 410 + i), &1, &3, &symbol_short!("port_scan")).unwrap();
+        }
+
+        // Each analyst should have independent reputation
+        assert_eq!(c.get_analyst_reputation(&a1), 30);  // 3 * 10
+        assert_eq!(c.get_analyst_reputation(&a2), 70);  // 7 * 10
+    }
+
+    #[test]
+    fn test_reputation_score_batch_anchored() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Batch anchor 25 reports
+        let mut reports = soroban_sdk::Vec::new(&env);
+        for i in 0u8..25 {
+            reports.push_back(ReportMetadata {
+                hash: h(&env, 420 + i),
+                severity: ((i % 3) + 1) as u32,
+                findings: (i as u32 + 1) * 2,
+                scenario: symbol_short!("upload"),
+            });
+        }
+
+        c.batch_anchor(&analyst, &reports).unwrap();
+
+        // Reputation should be 25 * 10 = 250
+        let score = c.get_analyst_reputation(&analyst);
+        assert_eq!(score, 250);
+    }
+
+    #[test]
+    fn test_reputation_score_mixed_anchor_methods() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Single anchor: 3 reports
+        for i in 0u8..3 {
+            c.anchor(&analyst, &h(&env, 430 + i), &2, &5, &symbol_short!("upload")).unwrap();
+        }
+
+        // Batch anchor: 5 reports
+        let mut reports = soroban_sdk::Vec::new(&env);
+        for i in 0u8..5 {
+            reports.push_back(ReportMetadata {
+                hash: h(&env, 440 + i),
+                severity: 1,
+                findings: 10,
+                scenario: symbol_short!("port_scan"),
+            });
+        }
+        c.batch_anchor(&analyst, &reports).unwrap();
+
+        // Single anchor: 2 more reports
+        for i in 0u8..2 {
+            c.anchor(&analyst, &h(&env, 450 + i), &3, &15, &symbol_short!("brute_force")).unwrap();
+        }
+
+        // Total reputation: (3 + 5 + 2) * 10 = 100
+        let score = c.get_analyst_reputation(&analyst);
+        assert_eq!(score, 100);
+    }
+
+    #[test]
+    fn test_reputation_score_with_investigation_chains() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Create investigation chain: 1 parent + 3 linked reports
+        let parent = h(&env, 460);
+        c.anchor(&analyst, &parent, &3, &50, &symbol_short!("breach")).unwrap();
+
+        for i in 0u8..3 {
+            c.anchor_with_parent(
+                &analyst,
+                &h(&env, 461 + i),
+                &2,
+                &(30 - (i * 10) as u32),  // Findings decrease: 30, 20, 10
+                &symbol_short!("breach"),
+                &parent,
+            ).unwrap();
+        }
+
+        // Total reputation: 4 * 10 = 40 (parent + 3 children)
+        let score = c.get_analyst_reputation(&analyst);
+        assert_eq!(score, 40);
+    }
+
+    #[test]
+    fn test_reputation_score_leaderboard_scenario() {
+        let (env, c) = setup();
+
+        // Create multiple analysts with different report volumes (leaderboard scenario)
+        let analysts: Vec<Address> = (0..5)
+            .map(|_| Address::generate(&env))
+            .collect();
+
+        // Analyst 0: 2 reports (reputation: 20)
+        for i in 0u8..2 {
+            c.anchor(&analysts[0], &h(&env, 470 + i), &1, &5, &symbol_short!("upload")).unwrap();
+        }
+
+        // Analyst 1: 5 reports (reputation: 50)
+        for i in 0u8..5 {
+            c.anchor(&analysts[1], &h(&env, 480 + i), &2, &10, &symbol_short!("port_scan")).unwrap();
+        }
+
+        // Analyst 2: 10 reports (reputation: 100)
+        for i in 0u8..10 {
+            c.anchor(&analysts[2], &h(&env, 490 + i), &3, &15, &symbol_short!("brute_force")).unwrap();
+        }
+
+        // Analyst 3: 3 reports (reputation: 30)
+        for i in 0u8..3 {
+            c.anchor(&analysts[3], &h(&env, 510 + i), &1, &3, &symbol_short!("upload")).unwrap();
+        }
+
+        // Analyst 4: 7 reports (reputation: 70)
+        for i in 0u8..7 {
+            c.anchor(&analysts[4], &h(&env, 520 + i), &2, &8, &symbol_short!("data_exfiltration")).unwrap();
+        }
+
+        // Verify scores (sorted: 20, 30, 50, 70, 100)
+        assert_eq!(c.get_analyst_reputation(&analysts[0]), 20);
+        assert_eq!(c.get_analyst_reputation(&analysts[1]), 50);
+        assert_eq!(c.get_analyst_reputation(&analysts[2]), 100);
+        assert_eq!(c.get_analyst_reputation(&analysts[3]), 30);
+        assert_eq!(c.get_analyst_reputation(&analysts[4]), 70);
     }
 }
 

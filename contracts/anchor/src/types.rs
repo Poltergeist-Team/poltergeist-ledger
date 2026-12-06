@@ -1,4 +1,4 @@
-use soroban_sdk::{contracttype, Address, BytesN, Symbol, Env};
+use soroban_sdk::{contracttype, Address, BytesN, Symbol};
 
 /// Maximum allowed findings count to prevent data corruption
 pub const MAX_FINDINGS: u32 = 1_000_000;
