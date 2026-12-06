@@ -12,3 +12,8 @@ soroban-sdk = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+# Pin ed25519-dalek below 3.0.0.
+# soroban-env-host specifies ">=2.0.0" which allows 3.x, but 3.0.0 changed
+# its rand_core trait bounds incompatibly with Soroban's ChaCha20Rng (rand_chacha 0.3).
+# Adding this direct constraint forces the resolver intersection to <3.
+ed25519-dalek = ">=2.0.0, <3"
