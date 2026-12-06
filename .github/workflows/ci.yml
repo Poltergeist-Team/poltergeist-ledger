@@ -26,7 +26,7 @@ jobs:
       - name: Install Rust toolchain (pinned)
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.80
+          toolchain: 1.83
           components: rustfmt
 
       - name: Check code formatting
@@ -43,7 +43,7 @@ jobs:
       - name: Install Rust toolchain (pinned)
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.80
+          toolchain: 1.83
           components: clippy
           targets: wasm32-unknown-unknown
 
@@ -68,7 +68,7 @@ jobs:
       - name: Install Rust toolchain (pinned)
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.80
+          toolchain: 1.83
           targets: wasm32-unknown-unknown
 
       - name: Cache cargo registry and build artifacts
@@ -120,7 +120,7 @@ jobs:
       - name: Install Rust toolchain (pinned)
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.80
+          toolchain: 1.83
           targets: wasm32-unknown-unknown
 
       - name: Cache cargo registry and build artifacts
@@ -160,7 +160,7 @@ jobs:
       - name: Install Rust toolchain (pinned)
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.80
+          toolchain: 1.83
           targets: wasm32-unknown-unknown
 
       - name: Cache cargo registry and build artifacts
