@@ -2,6 +2,93 @@
 
 All notable changes to the Poltergeist Smart Contract are documented here.
 
+## [0.2.0] - 2026-12-05
+
+### 🛡️ Phase 1: Governance & Discovery
+
+**Major release** adding admin controls, analyst management, and report search/discovery features.
+
+#### Added
+
+- **Governance Functions (Admin Controls)**
+  - `initialize_governance()` — Set admin address and TTL settings
+  - `pause()` — Emergency halt all anchor operations (admin-only)
+  - `unpause()` — Resume operations after emergency pause (admin-only)
+  - `get_governance()` — Query current admin and paused status (public)
+  - Defense-in-depth: All 5 anchor functions now check pause state before execution
+
+- **Analyst Management (Access Control)**
+  - `deactivate_analyst()` — Revoke analyst permissions (admin-only)
+  - `reactivate_analyst()` — Restore analyst permissions (admin-only)
+  - `is_analyst_active()` — Check if analyst can anchor reports (public)
+  - Multi-signature protection: `anchor_multisig()` now checks ALL co-signers for deactivation
+
+- **Report Search & Discovery (Indexing)**
+  - `get_analyst_reports()` — Paginated search by analyst (up to 100 results per page)
+  - `get_reports_by_severity()` — Filter reports by severity level (1/2/3)
+  - Automatic indexing: All 5 anchor functions now maintain search indices
+  - MAX_SEARCH_RESULTS constant: 100 results per query
+
+- **New Data Types**
+  - `GovernanceState` struct: { admin: Address, paused: bool }
+  - `AnalystStatus` enum: Active(0) | Deactivated(1)
+  - `DataKey` variants: Governance, AnalystStatus, AnalystReportIndex, SeverityIndex
+
+- **New Error Codes**
+  - `ContractPaused` (Code 14) — Anchor operations blocked during emergency
+  - `NotAuthorized` (Code 15) — Admin authorization required
+  - `AnalystDeactivated` (Code 16) — Analyst permissions revoked
+
+- **Integration Points**
+  - Governance checks integrated into: `anchor()`, `batch_anchor()`, `anchor_with_parent()`, `anchor_multisig()`, `anchor_revision()`
+  - Index updates integrated into all 5 anchor functions
+  - Fail-fast validation: Pause check → Deactivation check → Business logic
+
+#### Testing
+
+- **25 new comprehensive tests** (99 total, up from 74)
+  - **Governance Tests (5)**: initialization, pause/unpause, unauthorized access, state queries
+  - **Deactivation Tests (8)**: single analyst, multi-sig (all co-signers), reactivation, batch operations
+  - **Search Tests (11)**: pagination, analyst filtering, severity filtering, empty results, edge cases
+  - **Integration Test (1)**: Full workflow (initialize → anchor → deactivate → verify blocked)
+
+#### Documentation
+
+- **API.md**: Added 8 governance functions with full signatures, parameters, examples
+- **INTEGRATION.md**: Added governance error handling guide, 6 new integration patterns
+- **README.md**: Updated feature tables (governance, search/discovery sections), use cases, error codes
+
+#### Examples
+
+- **emergency-pause.js**: Demonstrates pause/unpause workflow with 4 commands (workflow, pause, unpause, check)
+- **analyst-management.js**: Demonstrates deactivate/reactivate with bulk operations (5 commands)
+- **report-search.js**: Demonstrates search, filtering, pagination (5 commands: dashboard, analyst, severity, critical, compare)
+- **examples/README.md**: Updated with 3 new examples, governance error codes
+
+#### Technical Changes
+
+- **Contract Growth**: ~900 → ~3,200 lines (+255%)
+- **Function Count**: 8 → 19 functions (+137%)
+- **Storage Keys**: 3 → 7 DataKey variants
+- **Governance Integration**: All anchor operations now atomic (pause check + deactivation check + index update)
+
+#### Security Improvements
+
+- Admin-only operations enforce authorization via `admin.require_auth()`
+- Deactivated analysts blocked from anchoring (checked in all functions)
+- Multi-signature deactivation checks ALL co-signers (not just primary)
+- Pause state blocks all anchoring (emergency circuit breaker)
+
+#### Breaking Changes
+
+None — 100% backward compatible with v0.1.0:
+- All existing functions maintain original signatures
+- New functions are additive (opt-in governance)
+- No changes to ReportRecord structure
+- Storage model extended (not replaced)
+
+---
+
 ## [0.1.0] - 2026-12-04
 
 ### 🎉 Initial Release
@@ -72,17 +159,18 @@ None — this is the initial release.
 
 ## Planned for Future Releases
 
-- **Phase 2 (v0.2.0)**
+- **Phase 2 (v0.3.0)**
   - Mainnet deployment
   - Analyst reputation scoring (weighted by severity of anchored reports)
-  - Batch anchoring for efficiency
+  - Admin transfer/rotation functions
+  - Governance event emission
 
-- **Phase 3 (v0.3.0)**
-  - Multi-signature analysis (collaborative investigations)
+- **Phase 3 (v0.4.0)**
   - Report versioning (track updates to investigations)
   - Integration with Stellar trustlines for analyst verification
+  - Cross-contract report verification
 
-- **Phase 4 (v0.4.0)**
+- **Phase 4 (v0.5.0)**
   - Cross-chain bridging support
   - Oracle integration for external data feeds
   - Governance token for community rule voting
