@@ -34,13 +34,13 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy (all targets)
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
 
       - name: Run tests
-        run: cargo test --all-features
+        run: cargo test --locked --all-features
 
       - name: Build contract (wasm32)
-        run: cargo build --target wasm32-unknown-unknown --release
+        run: cargo build --target wasm32-unknown-unknown --release --locked
 
       - name: Build contract with stellar-cli (if installed)
         run: |
