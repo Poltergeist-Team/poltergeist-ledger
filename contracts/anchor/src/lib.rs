@@ -252,6 +252,12 @@ impl AnchorContract {
     ) -> Result<soroban_sdk::Vec<ReportRecord>, AnchorError> {
         analyst.require_auth();
 
+        // Check governance: contract paused?
+        Self::check_not_paused(&env)?;
+
+        // Check governance: analyst deactivated?
+        Self::check_analyst_active(&env, &analyst)?;
+
         // Validate batch is not empty
         if reports.len() == 0 {
             return Err(AnchorError::BatchEmpty);
@@ -307,6 +313,9 @@ impl AnchorContract {
             env.storage()
                 .persistent()
                 .extend_ttl(&report_key, 100, REPORT_TTL_LEDGERS);
+
+            // Update search indices
+            Self::update_indices(&env, &analyst, &report.hash, report.severity);
 
             // Emit event for each report
             events::emit_anchor(&env, &analyst, &record);
@@ -413,6 +422,12 @@ impl AnchorContract {
     ) -> Result<ReportRecord, AnchorError> {
         analyst.require_auth();
 
+        // Check governance: contract paused?
+        Self::check_not_paused(&env)?;
+
+        // Check governance: analyst deactivated?
+        Self::check_analyst_active(&env, &analyst)?;
+
         // Validate severity (1=Low, 2=Medium, 3=High)
         if severity < 1 || severity > 3 {
             return Err(AnchorError::InvalidSeverity);
@@ -441,7 +456,7 @@ impl AnchorContract {
         // Create report record with parent reference
         let record = ReportRecord {
             analyst: analyst.clone(),
-            hash,
+            hash: hash.clone(),
             severity,
             findings,
             anchored_at: env.ledger().timestamp(),
@@ -481,6 +496,9 @@ impl AnchorContract {
             _ => {}
         }
         env.storage().instance().set(&severity_key, &dist);
+
+        // Update search indices
+        Self::update_indices(&env, &analyst, &hash, severity);
 
         env.storage()
             .instance()
@@ -641,6 +659,9 @@ impl AnchorContract {
         signers: soroban_sdk::Vec<Address>,
         threshold: u32,
     ) -> Result<ReportRecord, AnchorError> {
+        // Check governance: contract paused?
+        Self::check_not_paused(&env)?;
+
         // Validate signer count (2 minimum, 10 maximum)
         if signers.len() < 2 {
             return Err(AnchorError::InsufficientSigners);
@@ -663,9 +684,12 @@ impl AnchorContract {
             }
         }
 
-        // Require auth from each signer
+        // Require auth from each signer AND check if they're active
         for signer in signers.iter() {
             signer.require_auth();
+            
+            // Check governance: signer deactivated?
+            Self::check_analyst_active(&env, &signer)?;
         }
 
         // Validate severity
@@ -733,6 +757,9 @@ impl AnchorContract {
                 _ => {}
             }
             env.storage().instance().set(&severity_key, &dist);
+
+            // Update search indices for each co-signer
+            Self::update_indices(&env, &signer, &metadata.hash, metadata.severity);
         }
 
         env.storage()
@@ -796,6 +823,12 @@ impl AnchorContract {
         reason: Symbol,
     ) -> Result<ReportRecord, AnchorError> {
         analyst.require_auth();
+
+        // Check governance: contract paused?
+        Self::check_not_paused(&env)?;
+
+        // Check governance: analyst deactivated?
+        Self::check_analyst_active(&env, &analyst)?;
 
         // Validate original exists
         let original_key = DataKey::Report(original_hash.clone());
@@ -894,6 +927,10 @@ impl AnchorContract {
             _ => {}
         }
         env.storage().instance().set(&severity_key, &dist);
+
+        // Update search indices
+        Self::update_indices(&env, &analyst, &revised_hash, severity);
+
         env.storage()
             .instance()
             .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
