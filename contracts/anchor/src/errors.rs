@@ -17,4 +17,6 @@ pub enum AnchorError {
     BatchSizeTooLarge = 5,
     /// Batch is empty (error code 6)
     BatchEmpty = 6,
+    /// Parent report hash does not exist on-chain (error code 7)
+    ParentNotFound = 7,
 }

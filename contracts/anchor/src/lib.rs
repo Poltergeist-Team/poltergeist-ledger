@@ -11,8 +11,17 @@
 //! ## Core Functions
 //! - `anchor()` - Record a single investigation report on-chain (requires analyst signature)
 //! - `batch_anchor()` - Record multiple reports in one transaction (reduces fees 10-20x)
+//! - `anchor_with_parent()` - Record a report linked to a parent investigation (investigation chains)
 //! - `get_report()` - Retrieve a report record by its SHA-256 hash
 //! - `get_analyst_count()` - Get total number of reports anchored by an analyst
+//!
+//! ## Investigation Chains
+//! Support collaborative audit trails:
+//! 1. Initial breach investigation → hash1
+//! 2. Follow-up investigation (linked to hash1) → hash2
+//! 3. Final verification (linked to hash2) → hash3
+//!
+//! This enables complete audit trails with parent-child relationships.
 
 mod errors;
 mod events;
@@ -98,6 +107,7 @@ impl AnchorContract {
             findings,
             anchored_at: env.ledger().timestamp(),
             scenario,
+            parent_hash: None,  // Single anchor has no parent
         };
 
         // Store report in persistent storage (analyst pays TTL)
@@ -258,6 +268,7 @@ impl AnchorContract {
                 findings: report.findings,
                 anchored_at: current_timestamp,
                 scenario: report.scenario.clone(),
+                parent_hash: None,  // Batch anchors have no parent
             };
 
             // Store report in persistent storage (analyst pays TTL)
@@ -289,6 +300,133 @@ impl AnchorContract {
             .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
 
         Ok(results)
+    }
+
+    /// Records a forensic investigation report linked to a parent investigation.
+    ///
+    /// This enables investigation chains where follow-up reports reference original investigations.
+    /// Perfect for collaborative audits: Initial breach → Follow-up investigation → Final report
+    ///
+    /// # Arguments
+    /// * `analyst` - Stellar account performing the analysis (must sign this transaction)
+    /// * `hash` - SHA-256 hash of the investigation report (32 bytes)
+    /// * `severity` - Risk level: 1=Low, 2=Medium, 3=High
+    /// * `findings` - Total number of findings discovered (must be > 0, max 1,000,000)
+    /// * `scenario` - Investigation type: upload, port_scan, brute_force, etc.
+    /// * `parent_hash` - SHA-256 hash of the parent investigation this report links to
+    ///
+    /// # Returns
+    /// Successfully anchored `ReportRecord` with on-chain timestamp and parent reference, or error
+    ///
+    /// # Errors
+    /// * `InvalidSeverity` - Severity not in range [1, 3]
+    /// * `InvalidFindingsCount` - Findings count is 0 or exceeds 1,000,000
+    /// * `AlreadyAnchored` - Report hash already exists (prevent duplicates)
+    /// * `ParentNotFound` - Parent report hash does not exist on-chain
+    ///
+    /// # Storage
+    /// - Stores report in persistent storage (1-year TTL, analyst pays)
+    /// - Updates analyst count in instance storage (1-year TTL, contract pays)
+    /// - Emits anchor event for off-chain indexing
+    ///
+    /// # Example: Investigation Chain
+    /// ```ignore
+    /// // 1. Initial breach investigation
+    /// let initial = anchor(env, analyst, hash1, 3, 50, symbol_short!("breach"))?;
+    ///
+    /// // 2. Follow-up investigation (linked to initial)
+    /// let followup = anchor_with_parent(
+    ///     env,
+    ///     analyst,
+    ///     hash2,
+    ///     2,  // Lower severity after remediation
+    ///     10, // Fewer findings after fixes
+    ///     symbol_short!("breach"),
+    ///     hash1,  // Link to initial investigation
+    /// )?;
+    ///
+    /// // 3. Final verification (linked to follow-up)
+    /// let final_report = anchor_with_parent(
+    ///     env,
+    ///     analyst,
+    ///     hash3,
+    ///     1,  // Low severity after resolution
+    ///     0,  // No findings found
+    ///     symbol_short!("breach"),
+    ///     hash2,  // Link to follow-up investigation
+    /// )?;
+    /// ```
+    pub fn anchor_with_parent(
+        env: Env,
+        analyst: Address,
+        hash: BytesN<32>,
+        severity: u32,
+        findings: u32,
+        scenario: Symbol,
+        parent_hash: BytesN<32>,
+    ) -> Result<ReportRecord, AnchorError> {
+        analyst.require_auth();
+
+        // Validate severity (1=Low, 2=Medium, 3=High)
+        if severity < 1 || severity > 3 {
+            return Err(AnchorError::InvalidSeverity);
+        }
+
+        // Validate findings count (must be > 0 and <= 1,000,000)
+        if findings == 0 {
+            return Err(AnchorError::InvalidFindingsCount);
+        }
+        if findings > MAX_FINDINGS {
+            return Err(AnchorError::FindingsCountTooHigh);
+        }
+
+        // Validate parent report exists before proceeding
+        let parent_key = DataKey::Report(parent_hash.clone());
+        if !env.storage().persistent().has(&parent_key) {
+            return Err(AnchorError::ParentNotFound);
+        }
+
+        // Check for duplicates (prevent re-anchoring same hash)
+        let report_key = DataKey::Report(hash.clone());
+        if env.storage().persistent().has(&report_key) {
+            return Err(AnchorError::AlreadyAnchored);
+        }
+
+        // Create report record with parent reference
+        let record = ReportRecord {
+            analyst: analyst.clone(),
+            hash,
+            severity,
+            findings,
+            anchored_at: env.ledger().timestamp(),
+            scenario,
+            parent_hash: Some(parent_hash),
+        };
+
+        // Store report in persistent storage (analyst pays TTL)
+        env.storage().persistent().set(&report_key, &record);
+        env.storage()
+            .persistent()
+            .extend_ttl(&report_key, 100, REPORT_TTL_LEDGERS);
+
+        // Update analyst reputation count in instance storage (contract pays TTL)
+        let count_key = DataKey::AnalystCount(analyst.clone());
+        let count: u32 = env
+            .storage()
+            .instance()
+            .get(&count_key)
+            .unwrap_or(0);
+        env.storage()
+            .instance()
+            .set(&count_key, &(count + 1));
+        env.storage()
+            .instance()
+            .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
+
+        // Emit event for off-chain indexing
+        events::emit_anchor(&env, &analyst, &record);
+
+        Ok(record)
     }
 }
 
@@ -829,6 +967,256 @@ mod tests {
 
         let result = c.try_batch_anchor(&analyst, &reports);
         assert!(result.is_err());
+    }
+
+    // ===== Report Linking Tests =====
+
+    #[test]
+    fn test_anchor_with_parent_success() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // 1. Create parent report
+        let parent_hash = h(&env, 200);
+        c.anchor(&analyst, &parent_hash, &3, &50, &symbol_short!("breach")).unwrap();
+
+        // 2. Link child report to parent
+        let child_hash = h(&env, 201);
+        let result = c.anchor_with_parent(&analyst, &child_hash, &2, &10, &symbol_short!("breach"), &parent_hash);
+
+        assert!(result.is_ok());
+        let record = result.unwrap();
+        assert_eq!(record.severity, 2);
+        assert_eq!(record.findings, 10);
+        assert_eq!(record.parent_hash.unwrap(), parent_hash);
+    }
+
+    #[test]
+    fn test_anchor_with_parent_nonexistent_parent() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let nonexistent_parent = h(&env, 210);
+        let child_hash = h(&env, 211);
+
+        // Try to link to parent that doesn't exist
+        let result = c.try_anchor_with_parent(&analyst, &child_hash, &2, &5, &symbol_short!("breach"), &nonexistent_parent);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_anchor_with_parent_invalid_severity() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let parent_hash = h(&env, 220);
+        c.anchor(&analyst, &parent_hash, &2, &10, &symbol_short!("breach")).unwrap();
+
+        let child_hash = h(&env, 221);
+        let result = c.try_anchor_with_parent(&analyst, &child_hash, &5, &5, &symbol_short!("breach"), &parent_hash);
+        assert!(result.is_err());  // Invalid severity (> 3)
+    }
+
+    #[test]
+    fn test_anchor_with_parent_zero_findings() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let parent_hash = h(&env, 230);
+        c.anchor(&analyst, &parent_hash, &2, &10, &symbol_short!("breach")).unwrap();
+
+        let child_hash = h(&env, 231);
+        let result = c.try_anchor_with_parent(&analyst, &child_hash, &1, &0, &symbol_short!("breach"), &parent_hash);
+        assert!(result.is_err());  // Zero findings not allowed
+    }
+
+    #[test]
+    fn test_investigation_chain_three_levels() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Level 1: Initial breach investigation (3 high, 50 findings)
+        let hash1 = h(&env, 240);
+        let r1 = c.anchor(&analyst, &hash1, &3, &50, &symbol_short!("breach")).unwrap();
+        assert_eq!(r1.parent_hash, None);
+
+        // Level 2: Follow-up investigation (2 medium, 10 findings) - linked to level 1
+        let hash2 = h(&env, 241);
+        let r2 = c.anchor_with_parent(&analyst, &hash2, &2, &10, &symbol_short!("breach"), &hash1).unwrap();
+        assert_eq!(r2.parent_hash.unwrap(), hash1);
+
+        // Level 3: Final verification (1 low, 0 findings) - linked to level 2
+        let hash3 = h(&env, 242);
+        let r3 = c.anchor_with_parent(&analyst, &hash3, &1, &0, &symbol_short!("breach"), &hash2).unwrap();
+        assert_eq!(r3.parent_hash.unwrap(), hash2);
+
+        // Verify all reports exist and are linked correctly
+        let stored_r1 = c.get_report(&hash1).unwrap();
+        let stored_r2 = c.get_report(&hash2).unwrap();
+        let stored_r3 = c.get_report(&hash3).unwrap();
+
+        assert_eq!(stored_r1.severity, 3);
+        assert_eq!(stored_r2.severity, 2);
+        assert_eq!(stored_r3.severity, 1);
+
+        assert_eq!(stored_r2.parent_hash.unwrap(), hash1);
+        assert_eq!(stored_r3.parent_hash.unwrap(), hash2);
+
+        // Analyst reputation: all 3 reports count
+        assert_eq!(c.get_analyst_count(&analyst), 3);
+    }
+
+    #[test]
+    fn test_anchor_with_parent_duplicate_child() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let parent_hash = h(&env, 250);
+        c.anchor(&analyst, &parent_hash, &2, &5, &symbol_short!("breach")).unwrap();
+
+        let child_hash = h(&env, 251);
+        c.anchor_with_parent(&analyst, &child_hash, &1, &2, &symbol_short!("breach"), &parent_hash).unwrap();
+
+        // Try to anchor same child hash again
+        let result = c.try_anchor_with_parent(&analyst, &child_hash, &1, &2, &symbol_short!("breach"), &parent_hash);
+        assert!(result.is_err());  // AlreadyAnchored
+    }
+
+    #[test]
+    fn test_anchor_with_parent_multiple_children_same_parent() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Parent investigation
+        let parent_hash = h(&env, 260);
+        c.anchor(&analyst, &parent_hash, &3, &50, &symbol_short!("breach")).unwrap();
+
+        // Multiple follow-up investigations linked to same parent
+        for i in 0u8..5 {
+            let child_hash = h(&env, 261 + i);
+            let result = c.anchor_with_parent(&analyst, &child_hash, &2, &10, &symbol_short!("breach"), &parent_hash);
+            assert!(result.is_ok());
+        }
+
+        // 1 parent + 5 children = 6 total
+        assert_eq!(c.get_analyst_count(&analyst), 6);
+    }
+
+    #[test]
+    fn test_anchor_with_parent_mixed_scenarios() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // Initial: port_scan investigation
+        let hash1 = h(&env, 270);
+        c.anchor(&analyst, &hash1, &2, &15, &symbol_short!("port_scan")).unwrap();
+
+        // Follow-up: brute_force investigation (discovered during scan)
+        let hash2 = h(&env, 271);
+        let result = c.anchor_with_parent(&analyst, &hash2, &3, &5, &symbol_short!("brute_force"), &hash1);
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap().scenario, symbol_short!("brute_force"));
+
+        // Child has different scenario but linked to parent
+        let stored = c.get_report(&hash2).unwrap();
+        assert_eq!(stored.parent_hash.unwrap(), hash1);
+    }
+
+    #[test]
+    fn test_anchor_with_parent_findings_exceeds_max() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let parent_hash = h(&env, 280);
+        c.anchor(&analyst, &parent_hash, &2, &5, &symbol_short!("breach")).unwrap();
+
+        let child_hash = h(&env, 281);
+        let result = c.try_anchor_with_parent(&analyst, &child_hash, &2, &2_000_000, &symbol_short!("breach"), &parent_hash);
+        assert!(result.is_err());  // Findings exceed max
+    }
+
+    #[test]
+    fn test_anchor_with_parent_self_reference_prevented() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // This would only be caught if same hash used twice, which is already prevented
+        // by AlreadyAnchored check, so this test verifies behavior
+        let hash = h(&env, 290);
+        c.anchor(&analyst, &hash, &2, &5, &symbol_short!("breach")).unwrap();
+
+        // Try to anchor same hash as child with itself as parent (would fail on AlreadyAnchored first)
+        let result = c.try_anchor_with_parent(&analyst, &hash, &2, &5, &symbol_short!("breach"), &hash);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_anchor_with_parent_event_emitted() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        let parent_hash = h(&env, 300);
+        c.anchor(&analyst, &parent_hash, &2, &5, &symbol_short!("breach")).unwrap();
+
+        let child_hash = h(&env, 301);
+        c.anchor_with_parent(&analyst, &child_hash, &1, &2, &symbol_short!("breach"), &parent_hash).unwrap();
+
+        // Verify events were emitted (at least 2: one for parent, one for child)
+        let events = env.events().all();
+        assert!(events.len() >= 2, "Expected at least 2 events (parent + child)");
+    }
+
+    #[test]
+    fn test_anchor_with_parent_mixed_with_batch() {
+        let (env, c) = setup();
+        let analyst = Address::generate(&env);
+
+        // 1. Single anchor (parent)
+        let parent_hash = h(&env, 310);
+        c.anchor(&analyst, &parent_hash, &3, &50, &symbol_short!("breach")).unwrap();
+
+        // 2. Batch anchor (independent reports)
+        let mut batch_reports = soroban_sdk::Vec::new(&env);
+        for i in 0u8..3 {
+            batch_reports.push_back(ReportMetadata {
+                hash: h(&env, 311 + i),
+                severity: 2,
+                findings: 10,
+                scenario: symbol_short!("breach"),
+            });
+        }
+        c.batch_anchor(&analyst, &batch_reports).unwrap();
+
+        // 3. Linked report
+        let child_hash = h(&env, 314);
+        c.anchor_with_parent(&analyst, &child_hash, &1, &5, &symbol_short!("breach"), &parent_hash).unwrap();
+
+        // Total: 1 (parent) + 3 (batch) + 1 (child) = 5
+        assert_eq!(c.get_analyst_count(&analyst), 5);
+    }
+
+    #[test]
+    fn test_anchor_with_parent_deep_chain_different_analysts() {
+        let (env, c) = setup();
+        let analyst1 = Address::generate(&env);
+        let analyst2 = Address::generate(&env);
+
+        // Analyst 1: Initial investigation
+        let hash1 = h(&env, 320);
+        c.anchor(&analyst1, &hash1, &3, &50, &symbol_short!("breach")).unwrap();
+
+        // Analyst 2: Follow-up investigation (linked to analyst 1's report)
+        let hash2 = h(&env, 321);
+        let result = c.anchor_with_parent(&analyst2, &hash2, &2, &10, &symbol_short!("breach"), &hash1);
+        assert!(result.is_ok());
+
+        // Each analyst has their own count
+        assert_eq!(c.get_analyst_count(&analyst1), 1);
+        assert_eq!(c.get_analyst_count(&analyst2), 1);
+
+        // Report belongs to analyst1 but was linked by analyst2
+        let stored = c.get_report(&hash1).unwrap();
+        assert_eq!(stored.analyst, analyst1);
     }
 }
 

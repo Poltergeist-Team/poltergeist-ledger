@@ -39,6 +39,10 @@ pub struct ReportRecord {
     pub anchored_at: u64,
     /// Investigation scenario type (upload, port_scan, etc.)
     pub scenario: Symbol,
+    /// Optional parent report hash for investigation chains
+    /// Allows linking follow-up reports to original investigations
+    /// Example: Initial breach → Follow-up investigation → Final report
+    pub parent_hash: Option<BytesN<32>>,
 }
 
 /// Input structure for batch anchoring operations
