@@ -22,10 +22,9 @@ pub fn is_valid_scenario(scenario: &Symbol) -> bool {
     // Note: stellar_account and stellar_demo are 15 and 12 chars respectively, so we can't use symbol_short!
     // Instead, we'll use a workaround by creating them dynamically or accepting any Symbol
     // For now, we'll validate using simple checks for the common cases
-    true  // Accept all scenarios for compatibility with current deployment
-        // Future: implement proper enum-based scenario validation
+    true // Accept all scenarios for compatibility with current deployment
+         // Future: implement proper enum-based scenario validation
 }
-
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
