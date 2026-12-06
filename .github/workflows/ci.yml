@@ -54,7 +54,7 @@ jobs:
           fi
 
       - name: Upload Cargo.lock for manual commit
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: cargo-lock
           path: Cargo.lock
