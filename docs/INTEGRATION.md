@@ -331,6 +331,8 @@ app.listen(3000, () => console.log('Server running on port 3000'));
 
 ## Error Handling
 
+### Standard Errors
+
 ```typescript
 import { AnchorError } from '@poltergeist-team/poltergeist-kit';
 
@@ -349,8 +351,116 @@ try {
     console.log('Invalid severity (must be 1, 2, or 3)');
   } else if (error.code === 3) {
     console.log('Invalid findings count (must be > 0)');
+  } else if (error.code === 14) {
+    console.log('Contract is paused (emergency maintenance)');
+  } else if (error.code === 15) {
+    console.log('Not authorized (admin-only operation)');
+  } else if (error.code === 16) {
+    console.log('Analyst has been deactivated');
   } else {
     console.log('Unexpected error:', error.message);
+  }
+}
+```
+
+### Governance Errors
+
+#### ContractPaused (Code 14)
+
+Occurs when attempting to anchor reports while contract is paused by admin.
+
+**Handling:**
+```typescript
+try {
+  await contract.anchor(params);
+} catch (error) {
+  if (error.code === 14) {
+    // Show user-friendly message
+    alert('Service temporarily unavailable. Please try again later.');
+    
+    // Check governance state
+    const state = await contract.getGovernance();
+    console.log(`Contract paused: ${state.paused}`);
+    
+    // Retry logic (poll until unpause)
+    await waitForUnpause(contract);
+    return contract.anchor(params);
+  }
+}
+
+async function waitForUnpause(contract, interval = 5000) {
+  while (true) {
+    const state = await contract.getGovernance();
+    if (!state.paused) return;
+    await new Promise(resolve => setTimeout(resolve, interval));
+  }
+}
+```
+
+#### AnalystDeactivated (Code 16)
+
+Occurs when a deactivated analyst attempts to anchor reports.
+
+**Handling:**
+```typescript
+try {
+  await contract.anchor(params);
+} catch (error) {
+  if (error.code === 16) {
+    // Check analyst status
+    const active = await contract.isAnalystActive(analyst);
+    
+    if (!active) {
+      alert('Your account has been deactivated. Contact admin.');
+      
+      // Log incident
+      console.error(`Deactivated analyst attempted anchor: ${analyst}`);
+      
+      // Redirect to support
+      window.location.href = '/support';
+    }
+  }
+}
+```
+
+**Pre-flight Check (Recommended):**
+```typescript
+// Before allowing analyst to submit report
+async function checkAnalystStatus(analyst) {
+  const active = await contract.isAnalystActive(analyst);
+  
+  if (!active) {
+    throw new Error('Account deactivated. Please contact admin.');
+  }
+  
+  return true;
+}
+
+// In form submission
+const handleSubmit = async (formData) => {
+  await checkAnalystStatus(userAddress); // Check first
+  await contract.anchor(formData);       // Then anchor
+};
+```
+
+#### NotAuthorized (Code 15)
+
+Occurs when non-admin attempts admin-only operations.
+
+**Handling:**
+```typescript
+try {
+  await contract.pause(); // Admin-only
+} catch (error) {
+  if (error.code === 15) {
+    // Verify admin status
+    const state = await contract.getGovernance();
+    const isAdmin = state.admin === userAddress;
+    
+    if (!isAdmin) {
+      alert('Admin privileges required');
+      console.log(`Admin: ${state.admin}, User: ${userAddress}`);
+    }
   }
 }
 ```
@@ -499,7 +609,28 @@ describe('Poltergeist Integration', () => {
 
 ## Common Patterns
 
-### Pattern 1: Report Verification
+### Pattern 1: Governance-Aware Anchoring
+```typescript
+// Check governance before anchoring
+async function safeAnchor(params) {
+  // 1. Check if contract is paused
+  const governance = await contract.getGovernance();
+  if (governance.paused) {
+    throw new Error('Contract is currently paused');
+  }
+  
+  // 2. Check if analyst is active
+  const active = await contract.isAnalystActive(params.analyst);
+  if (!active) {
+    throw new Error('Analyst account is deactivated');
+  }
+  
+  // 3. Proceed with anchor
+  return await contract.anchor(params);
+}
+```
+
+### Pattern 2: Report Verification
 ```typescript
 // User provides hash to verify
 const userHash = Buffer.from(userProvidedHash, 'hex');
@@ -514,7 +645,7 @@ if (report) {
 }
 ```
 
-### Pattern 2: Analyst Leaderboard
+### Pattern 3: Analyst Leaderboard
 ```typescript
 // Get top analysts by report count
 const analysts = [...]; // Your analyst list
@@ -531,7 +662,53 @@ const top10 = stats
   .slice(0, 10);
 ```
 
-### Pattern 3: Event-Driven Indexing
+### Pattern 4: Analyst Report Search
+```typescript
+// Search all reports by specific analyst
+async function getAnalystReports(analyst) {
+  const reports = [];
+  let offset = 0;
+  const limit = 100; // Max per page
+  
+  while (true) {
+    const page = await contract.getAnalystReports({
+      analyst,
+      limit,
+      offset,
+    });
+    
+    if (page.length === 0) break;
+    
+    reports.push(...page);
+    offset += limit;
+    
+    if (page.length < limit) break; // Last page
+  }
+  
+  return reports;
+}
+```
+
+### Pattern 5: Severity Filter Dashboard
+```typescript
+// Build severity-based dashboard
+async function getSeverityBreakdown() {
+  const [low, medium, high] = await Promise.all([
+    contract.getReportsBySeverity({ severity: 1, limit: 100, offset: 0 }),
+    contract.getReportsBySeverity({ severity: 2, limit: 100, offset: 0 }),
+    contract.getReportsBySeverity({ severity: 3, limit: 100, offset: 0 }),
+  ]);
+  
+  return {
+    low: low.length,
+    medium: medium.length,
+    high: high.length,
+    total: low.length + medium.length + high.length,
+  };
+}
+```
+
+### Pattern 6: Event-Driven Indexing
 ```typescript
 // Watch for new anchor events
 contract.on('anchor', (analyst, record) => {
@@ -560,6 +737,9 @@ contract.on('anchor', (analyst, record) => {
 | "Invalid hash" | Hash must be exactly 32 bytes, generated via SHA-256 |
 | "RPC timeout" | Check network connectivity; try different RPC endpoint |
 | "Already anchored" | Report with that hash exists; use different report or hash |
+| "Contract paused" (Code 14) | Contract in emergency maintenance; check `getGovernance()` and retry when unpaused |
+| "Analyst deactivated" (Code 16) | Analyst account revoked by admin; use `isAnalystActive()` to verify status |
+| "Not authorized" (Code 15) | Operation requires admin privileges; verify with `getGovernance()` |
 
 ---
 

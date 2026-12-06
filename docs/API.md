@@ -175,6 +175,447 @@ console.log(`${count} reports anchored by this analyst`);
 
 ---
 
+### `initialize_governance()`
+
+Initialize contract governance with an admin and TTL settings.
+
+**Signature:**
+```rust
+pub fn initialize_governance(
+    env: Env,
+    admin: Address,
+    ttl_ledgers: u32,
+) -> Result<(), AnchorError>
+```
+
+**Parameters:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `admin` | `Address` | Stellar account to become contract administrator | 
+| `ttl_ledgers` | `u32` | Default TTL (time-to-live) for governance data storage |
+
+**Authorization:** Requires `admin` to sign transaction
+
+**Returns:**
+```
+Ok(()) on success
+```
+
+**Errors:**
+
+| Error | Code | Meaning |
+|-------|------|---------|
+| `NotAuthorized` | 15 | Admin must authorize this operation |
+
+**Events:** None
+
+**Example:**
+
+```bash
+stellar contract invoke \
+  --id CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R \
+  --source admin-key \
+  --network testnet \
+  -- initialize_governance \
+  --admin GADMIN123... \
+  --ttl_ledgers 5184000
+```
+
+```typescript
+await contract.initializeGovernance({
+  admin: 'GADMIN123...',
+  ttl_ledgers: 5184000, // ~1 year
+});
+```
+
+---
+
+### `pause()`
+
+Emergency halt: pause all anchor operations.
+
+**Signature:**
+```rust
+pub fn pause(env: Env) -> Result<(), AnchorError>
+```
+
+**Parameters:** None (derives admin from governance state)
+
+**Authorization:** Admin-only (address stored in governance state)
+
+**Returns:**
+```
+Ok(()) on success
+```
+
+**Errors:**
+
+| Error | Code | Meaning |
+|-------|------|---------|
+| `NotAuthorized` | 15 | Only admin can pause the contract |
+
+**Events:** None
+
+**Example:**
+
+```bash
+stellar contract invoke \
+  --id CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R \
+  --source admin-key \
+  --network testnet \
+  -- pause
+```
+
+```typescript
+await contract.pause(); // Admin wallet must be connected
+```
+
+---
+
+### `unpause()`
+
+Resume operations after emergency pause.
+
+**Signature:**
+```rust
+pub fn unpause(env: Env) -> Result<(), AnchorError>
+```
+
+**Parameters:** None (derives admin from governance state)
+
+**Authorization:** Admin-only
+
+**Returns:**
+```
+Ok(()) on success
+```
+
+**Errors:**
+
+| Error | Code | Meaning |
+|-------|------|---------|
+| `NotAuthorized` | 15 | Only admin can unpause the contract |
+
+**Events:** None
+
+**Example:**
+
+```bash
+stellar contract invoke \
+  --id CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R \
+  --source admin-key \
+  --network testnet \
+  -- unpause
+```
+
+```typescript
+await contract.unpause();
+```
+
+---
+
+### `get_governance()`
+
+Query current governance state (admin, paused status).
+
+**Signature:**
+```rust
+pub fn get_governance(env: Env) -> Result<GovernanceState, AnchorError>
+```
+
+**Parameters:** None
+
+**Authorization:** Public (no authorization required)
+
+**Returns:**
+```rust
+GovernanceState {
+    admin: Address,  // Current admin address
+    paused: bool,    // true if contract is paused
+}
+```
+
+**Errors:** Returns error if governance not initialized
+
+**Example:**
+
+```bash
+stellar contract invoke \
+  --id CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R \
+  --network testnet \
+  -- get_governance
+```
+
+```typescript
+const state = await contract.getGovernance();
+console.log(`Admin: ${state.admin}`);
+console.log(`Paused: ${state.paused}`);
+```
+
+---
+
+### `deactivate_analyst()`
+
+Revoke an analyst's permission to anchor reports.
+
+**Signature:**
+```rust
+pub fn deactivate_analyst(
+    env: Env,
+    analyst: Address,
+) -> Result<(), AnchorError>
+```
+
+**Parameters:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `analyst` | `Address` | Stellar account to deactivate |
+
+**Authorization:** Admin-only
+
+**Returns:**
+```
+Ok(()) on success
+```
+
+**Errors:**
+
+| Error | Code | Meaning |
+|-------|------|---------|
+| `NotAuthorized` | 15 | Only admin can deactivate analysts |
+
+**Events:** None
+
+**Example:**
+
+```bash
+stellar contract invoke \
+  --id CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R \
+  --source admin-key \
+  --network testnet \
+  -- deactivate_analyst \
+  --analyst GANALYST123...
+```
+
+```typescript
+await contract.deactivateAnalyst({
+  analyst: 'GANALYST123...',
+});
+```
+
+---
+
+### `reactivate_analyst()`
+
+Restore an analyst's permission to anchor reports.
+
+**Signature:**
+```rust
+pub fn reactivate_analyst(
+    env: Env,
+    analyst: Address,
+) -> Result<(), AnchorError>
+```
+
+**Parameters:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `analyst` | `Address` | Stellar account to reactivate |
+
+**Authorization:** Admin-only
+
+**Returns:**
+```
+Ok(()) on success
+```
+
+**Errors:**
+
+| Error | Code | Meaning |
+|-------|------|---------|
+| `NotAuthorized` | 15 | Only admin can reactivate analysts |
+
+**Events:** None
+
+**Example:**
+
+```bash
+stellar contract invoke \
+  --id CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R \
+  --source admin-key \
+  --network testnet \
+  -- reactivate_analyst \
+  --analyst GANALYST123...
+```
+
+```typescript
+await contract.reactivateAnalyst({
+  analyst: 'GANALYST123...',
+});
+```
+
+---
+
+### `is_analyst_active()`
+
+Check if an analyst is currently active (not deactivated).
+
+**Signature:**
+```rust
+pub fn is_analyst_active(env: Env, analyst: Address) -> bool
+```
+
+**Parameters:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `analyst` | `Address` | Stellar account to check |
+
+**Authorization:** Public (no authorization required)
+
+**Returns:**
+```
+bool: true if active, false if deactivated or never registered
+```
+
+**Example:**
+
+```bash
+stellar contract invoke \
+  --id CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R \
+  --network testnet \
+  -- is_analyst_active \
+  --analyst GANALYST123...
+```
+
+```typescript
+const active = await contract.isAnalystActive('GANALYST123...');
+if (active) {
+  console.log('Analyst can anchor reports');
+} else {
+  console.log('Analyst is deactivated');
+}
+```
+
+---
+
+### `get_analyst_reports()`
+
+Retrieve paginated list of reports by a specific analyst.
+
+**Signature:**
+```rust
+pub fn get_analyst_reports(
+    env: Env,
+    analyst: Address,
+    limit: u32,
+    offset: u32,
+) -> Vec<BytesN<32>>
+```
+
+**Parameters:**
+
+| Name | Type | Description | Constraints |
+|------|------|-------------|-------------|
+| `analyst` | `Address` | Analyst whose reports to retrieve | - |
+| `limit` | `u32` | Maximum number of reports to return | 1-100 |
+| `offset` | `u32` | Number of reports to skip (for pagination) | ≥ 0 |
+
+**Authorization:** Public (no authorization required)
+
+**Returns:**
+```
+Vec<BytesN<32>>: List of report hashes (up to `limit` items)
+```
+
+**Example:**
+
+```bash
+# Get first 10 reports by analyst
+stellar contract invoke \
+  --id CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R \
+  --network testnet \
+  -- get_analyst_reports \
+  --analyst GANALYST123... \
+  --limit 10 \
+  --offset 0
+```
+
+```typescript
+// Paginated search
+const page1 = await contract.getAnalystReports({
+  analyst: 'GANALYST123...',
+  limit: 10,
+  offset: 0,
+});
+
+const page2 = await contract.getAnalystReports({
+  analyst: 'GANALYST123...',
+  limit: 10,
+  offset: 10,
+});
+```
+
+---
+
+### `get_reports_by_severity()`
+
+Retrieve paginated list of reports filtered by severity level.
+
+**Signature:**
+```rust
+pub fn get_reports_by_severity(
+    env: Env,
+    severity: u32,
+    limit: u32,
+    offset: u32,
+) -> Vec<BytesN<32>>
+```
+
+**Parameters:**
+
+| Name | Type | Description | Constraints |
+|------|------|-------------|-------------|
+| `severity` | `u32` | Severity level to filter | 1 (Low), 2 (Medium), or 3 (High) |
+| `limit` | `u32` | Maximum number of reports to return | 1-100 |
+| `offset` | `u32` | Number of reports to skip (for pagination) | ≥ 0 |
+
+**Authorization:** Public (no authorization required)
+
+**Returns:**
+```
+Vec<BytesN<32>>: List of report hashes matching severity (up to `limit` items)
+```
+
+**Example:**
+
+```bash
+# Get first 20 high-severity reports
+stellar contract invoke \
+  --id CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R \
+  --network testnet \
+  -- get_reports_by_severity \
+  --severity 3 \
+  --limit 20 \
+  --offset 0
+```
+
+```typescript
+// Get all high-severity reports
+const highSeverity = await contract.getReportsBySeverity({
+  severity: 3,
+  limit: 100,
+  offset: 0,
+});
+
+console.log(`Found ${highSeverity.length} high-severity reports`);
+```
+
+---
+
 ## Data Types
 
 ### `ReportRecord`
@@ -192,13 +633,38 @@ pub struct ReportRecord {
 }
 ```
 
+### `GovernanceState`
+
+Governance configuration and status.
+
+```rust
+pub struct GovernanceState {
+    pub admin: Address,    // Contract administrator
+    pub paused: bool,      // true if contract is paused
+}
+```
+
+### `AnalystStatus`
+
+Analyst activation status (internal enum).
+
+```rust
+pub enum AnalystStatus {
+    Active = 0,       // Can anchor reports
+    Deactivated = 1,  // Cannot anchor reports
+}
+```
+
 ### Error Codes
 
 ```rust
 pub enum AnchorError {
-    AlreadyAnchored = 1,      // Hash already exists
-    InvalidSeverity = 2,      // Severity not in 1..=3
-    InvalidFindingsCount = 3, // Findings == 0
+    AlreadyAnchored = 1,       // Hash already exists
+    InvalidSeverity = 2,       // Severity not in 1..=3
+    InvalidFindingsCount = 3,  // Findings == 0
+    ContractPaused = 14,       // Contract is paused (emergency halt)
+    NotAuthorized = 15,        // Admin authorization required
+    AnalystDeactivated = 16,   // Analyst has been deactivated
 }
 ```
 

@@ -28,6 +28,20 @@ No intermediary. No signature verification. No trust required.
 
 ## Features
 
+### 🛡️ **Governance & Access Control**
+
+Admin controls for production deployments:
+- **Emergency Pause/Unpause**: Halt all anchor operations during security incidents or maintenance
+- **Analyst Deactivation**: Revoke permissions from compromised or inactive analyst accounts
+- **Role-Based Access**: Admin-only operations for governance, public read access for reports
+
+### 🔍 **Report Search & Discovery**
+
+Efficient on-chain indexing for fast report lookups:
+- **Analyst Search**: Get paginated list of all reports by specific analyst (up to 100 per page)
+- **Severity Filter**: Find reports by severity level (Low/Medium/High)
+- **Active Status Check**: Verify if analyst is currently authorized to anchor reports
+
 ### 🚀 **Batch Operations**
 
 Anchor up to 50 reports in a single transaction, reducing fees by 10-20x for bulk audits.
@@ -63,9 +77,12 @@ Link corrected/updated reports to originals while maintaining full version histo
 
 - **Compliance audits**: Timestamped evidence of investigation completion
 - **Insurance claims**: Cryptographic proof of incident response timeline
+- **Platform moderation**: Deactivate analysts who violate policies; pause during security reviews
+- **Enterprise deployments**: Admin controls for production incident response workflows
 - **Analyst reputation**: Build on-chain portfolio of verified investigations
 - **Dispute resolution**: Blockchain timestamp ends "when did you actually start?" arguments
 - **SOC reports**: Anchored findings for incident response playbooks
+- **Report discovery**: Search historical investigations by analyst or severity level
 
 ## Stack
 
@@ -76,7 +93,7 @@ Link corrected/updated reports to originals while maintaining full version histo
 
 ## Contract Interface
 
-### Core Functions
+### Core Anchor Functions
 
 | Function               | Purpose                                        | Auth            |
 | ---------------------- | ---------------------------------------------- | --------------- |
@@ -85,6 +102,25 @@ Link corrected/updated reports to originals while maintaining full version histo
 | `anchor_with_parent()` | Record report linked to parent investigation   | ✅ Requires     |
 | `anchor_multisig()`    | Record report with 2+ co-signers (peer review) | ✅ Requires All |
 | `anchor_revision()`    | Link corrected/updated report to original      | ✅ Requires     |
+
+### Governance Functions (Phase 1)
+
+| Function                   | Purpose                                 | Auth           |
+| -------------------------- | --------------------------------------- | -------------- |
+| `initialize_governance()`  | Set admin and TTL settings              | ✅ Admin       |
+| `pause()`                  | Emergency halt (stop all anchors)       | ✅ Admin       |
+| `unpause()`                | Resume operations after pause           | ✅ Admin       |
+| `get_governance()`         | Query admin and paused status           | ❌ Public      |
+| `deactivate_analyst()`     | Revoke analyst permissions              | ✅ Admin       |
+| `reactivate_analyst()`     | Restore analyst permissions             | ✅ Admin       |
+| `is_analyst_active()`      | Check if analyst can anchor reports     | ❌ Public      |
+
+### Search & Discovery Functions (Phase 1)
+
+| Function                   | Purpose                                 | Auth           |
+| -------------------------- | --------------------------------------- | -------------- |
+| `get_analyst_reports()`    | Get paginated reports by analyst        | ❌ Public      |
+| `get_reports_by_severity()`| Filter reports by severity (1/2/3)      | ❌ Public      |
 
 ### Query Functions
 
@@ -181,6 +217,9 @@ export VITE_POLTERGEIST_CONTRACT_ID=CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQ
 | `AlreadyAnchored`      | 1    | Report hash already exists (prevent duplicates) |
 | `InvalidSeverity`      | 2    | Severity must be 1, 2, or 3                     |
 | `InvalidFindingsCount` | 3    | Findings must be > 0                            |
+| `ContractPaused`       | 14   | Contract paused by admin (emergency halt)       |
+| `NotAuthorized`        | 15   | Admin authorization required                    |
+| `AnalystDeactivated`   | 16   | Analyst has been deactivated by admin           |
 
 ## Events
 
