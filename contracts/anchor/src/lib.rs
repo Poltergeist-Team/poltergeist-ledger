@@ -687,7 +687,7 @@ impl AnchorContract {
         // Require auth from each signer AND check if they're active
         for signer in signers.iter() {
             signer.require_auth();
-            
+
             // Check governance: signer deactivated?
             Self::check_analyst_active(&env, &signer)?;
         }
@@ -998,11 +998,8 @@ impl AnchorContract {
     pub fn pause(env: Env) -> Result<(), AnchorError> {
         // Require admin auth (admin will sign this transaction)
         let gov_key = DataKey::Governance;
-        let mut gov: GovernanceState = env
-            .storage()
-            .instance()
-            .get(&gov_key)
-            .unwrap_or_else(|| {
+        let mut gov: GovernanceState =
+            env.storage().instance().get(&gov_key).unwrap_or_else(|| {
                 // If no governance state exists, cannot pause
                 panic!("Governance not initialized");
             });
@@ -1033,11 +1030,8 @@ impl AnchorContract {
     /// * `NotAuthorized` - Caller is not the admin
     pub fn unpause(env: Env) -> Result<(), AnchorError> {
         let gov_key = DataKey::Governance;
-        let mut gov: GovernanceState = env
-            .storage()
-            .instance()
-            .get(&gov_key)
-            .unwrap_or_else(|| {
+        let mut gov: GovernanceState =
+            env.storage().instance().get(&gov_key).unwrap_or_else(|| {
                 panic!("Governance not initialized");
             });
 
@@ -1063,7 +1057,7 @@ impl AnchorContract {
         env.storage()
             .instance()
             .get(&gov_key)
-            .ok_or(AnchorError::NotAuthorized)  // Return error if not initialized
+            .ok_or(AnchorError::NotAuthorized) // Return error if not initialized
     }
 
     // ===== Analyst Deactivation Functions =====
@@ -1082,13 +1076,9 @@ impl AnchorContract {
     pub fn deactivate_analyst(env: Env, analyst: Address) -> Result<(), AnchorError> {
         // Require admin auth
         let gov_key = DataKey::Governance;
-        let gov: GovernanceState = env
-            .storage()
-            .instance()
-            .get(&gov_key)
-            .unwrap_or_else(|| {
-                panic!("Governance not initialized");
-            });
+        let gov: GovernanceState = env.storage().instance().get(&gov_key).unwrap_or_else(|| {
+            panic!("Governance not initialized");
+        });
 
         gov.admin.require_auth();
 
@@ -1118,13 +1108,9 @@ impl AnchorContract {
     pub fn reactivate_analyst(env: Env, analyst: Address) -> Result<(), AnchorError> {
         // Require admin auth
         let gov_key = DataKey::Governance;
-        let gov: GovernanceState = env
-            .storage()
-            .instance()
-            .get(&gov_key)
-            .unwrap_or_else(|| {
-                panic!("Governance not initialized");
-            });
+        let gov: GovernanceState = env.storage().instance().get(&gov_key).unwrap_or_else(|| {
+            panic!("Governance not initialized");
+        });
 
         gov.admin.require_auth();
 
@@ -1193,7 +1179,7 @@ impl AnchorContract {
         let end = core::cmp::min(start + actual_limit as usize, all_reports.len() as usize);
 
         if start >= all_reports.len() as usize {
-            return results;  // Offset beyond available results
+            return results; // Offset beyond available results
         }
 
         for i in start..end {
@@ -1238,7 +1224,7 @@ impl AnchorContract {
         let end = core::cmp::min(start + actual_limit as usize, all_reports.len() as usize);
 
         if start >= all_reports.len() as usize {
-            return results;  // Offset beyond available results
+            return results; // Offset beyond available results
         }
 
         for i in start..end {
@@ -1279,9 +1265,7 @@ impl AnchorContract {
             .get(&analyst_key)
             .unwrap_or_else(|| soroban_sdk::Vec::new(env));
         analyst_reports.push_back(hash.clone());
-        env.storage()
-            .instance()
-            .set(&analyst_key, &analyst_reports);
+        env.storage().instance().set(&analyst_key, &analyst_reports);
 
         // Update severity reports index
         let severity_key = DataKey::SeverityReports(severity);
@@ -1300,7 +1284,6 @@ impl AnchorContract {
             .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -3110,496 +3093,518 @@ fn test_anchor_revision_mixed_scenarios() {
     assert_eq!(revised_record.scenario, symbol_short!("brute_force"));
 }
 
+// ===== Governance Tests =====
 
-    // ===== Governance Tests =====
+#[test]
+fn test_initialize_governance_success() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
 
-    #[test]
-    fn test_initialize_governance_success() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
+    let result = c.initialize_governance(&admin, &5_184_000);
+    assert!(result.is_ok());
 
-        let result = c.initialize_governance(&admin, &5_184_000);
-        assert!(result.is_ok());
+    // Verify governance state was set
+    let gov = c.get_governance();
+    assert!(gov.is_ok());
+    let gov_state = gov.unwrap();
+    assert_eq!(gov_state.admin, admin);
+    assert_eq!(gov_state.paused, false);
+    assert_eq!(gov_state.ttl_ledgers, 5_184_000);
+}
 
-        // Verify governance state was set
-        let gov = c.get_governance();
-        assert!(gov.is_ok());
-        let gov_state = gov.unwrap();
-        assert_eq!(gov_state.admin, admin);
-        assert_eq!(gov_state.paused, false);
-        assert_eq!(gov_state.ttl_ledgers, 5_184_000);
-    }
+#[test]
+fn test_pause_success() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
 
-    #[test]
-    fn test_pause_success() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
+    // Initialize governance
+    c.initialize_governance(&admin, &5_184_000).unwrap();
 
-        // Initialize governance
-        c.initialize_governance(&admin, &5_184_000).unwrap();
+    // Pause the contract
+    let result = c.pause();
+    assert!(result.is_ok());
 
-        // Pause the contract
-        let result = c.pause();
-        assert!(result.is_ok());
+    // Verify contract is paused
+    let gov = c.get_governance().unwrap();
+    assert_eq!(gov.paused, true);
+}
 
-        // Verify contract is paused
-        let gov = c.get_governance().unwrap();
-        assert_eq!(gov.paused, true);
-    }
+#[test]
+fn test_unpause_success() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
 
-    #[test]
-    fn test_unpause_success() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
+    // Initialize and pause
+    c.initialize_governance(&admin, &5_184_000).unwrap();
+    c.pause().unwrap();
 
-        // Initialize and pause
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-        c.pause().unwrap();
+    // Unpause the contract
+    let result = c.unpause();
+    assert!(result.is_ok());
 
-        // Unpause the contract
-        let result = c.unpause();
-        assert!(result.is_ok());
+    // Verify contract is not paused
+    let gov = c.get_governance().unwrap();
+    assert_eq!(gov.paused, false);
+}
 
-        // Verify contract is not paused
-        let gov = c.get_governance().unwrap();
-        assert_eq!(gov.paused, false);
-    }
+#[test]
+fn test_anchor_blocked_when_paused() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst = Address::generate(&env);
 
-    #[test]
-    fn test_anchor_blocked_when_paused() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst = Address::generate(&env);
+    // Initialize and pause
+    c.initialize_governance(&admin, &5_184_000).unwrap();
+    c.pause().unwrap();
 
-        // Initialize and pause
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-        c.pause().unwrap();
+    // Try to anchor - should fail
+    let result = c.try_anchor(&analyst, &h(&env, 700), &2, &5, &symbol_short!("upload"));
+    assert!(result.is_err());
+}
 
-        // Try to anchor - should fail
-        let result = c.try_anchor(&analyst, &h(&env, 700), &2, &5, &symbol_short!("upload"));
-        assert!(result.is_err());
-    }
+#[test]
+fn test_batch_anchor_blocked_when_paused() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst = Address::generate(&env);
 
-    #[test]
-    fn test_batch_anchor_blocked_when_paused() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst = Address::generate(&env);
+    // Initialize and pause
+    c.initialize_governance(&admin, &5_184_000).unwrap();
+    c.pause().unwrap();
 
-        // Initialize and pause
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-        c.pause().unwrap();
+    // Try to batch anchor - should fail
+    let mut reports = soroban_sdk::Vec::new(&env);
+    reports.push_back(ReportMetadata {
+        hash: h(&env, 710),
+        severity: 2,
+        findings: 5,
+        scenario: symbol_short!("upload"),
+    });
 
-        // Try to batch anchor - should fail
-        let mut reports = soroban_sdk::Vec::new(&env);
-        reports.push_back(ReportMetadata {
-            hash: h(&env, 710),
-            severity: 2,
-            findings: 5,
-            scenario: symbol_short!("upload"),
-        });
+    let result = c.try_batch_anchor(&analyst, &reports);
+    assert!(result.is_err());
+}
 
-        let result = c.try_batch_anchor(&analyst, &reports);
-        assert!(result.is_err());
-    }
+// ===== Analyst Deactivation Tests =====
 
-    // ===== Analyst Deactivation Tests =====
+#[test]
+fn test_deactivate_analyst_success() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst = Address::generate(&env);
 
-    #[test]
-    fn test_deactivate_analyst_success() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst = Address::generate(&env);
+    // Initialize governance
+    c.initialize_governance(&admin, &5_184_000).unwrap();
 
-        // Initialize governance
-        c.initialize_governance(&admin, &5_184_000).unwrap();
+    // Deactivate analyst
+    let result = c.deactivate_analyst(&analyst);
+    assert!(result.is_ok());
 
-        // Deactivate analyst
-        let result = c.deactivate_analyst(&analyst);
-        assert!(result.is_ok());
+    // Verify analyst is deactivated
+    assert_eq!(c.is_analyst_active(&analyst), false);
+}
 
-        // Verify analyst is deactivated
-        assert_eq!(c.is_analyst_active(&analyst), false);
-    }
+#[test]
+fn test_reactivate_analyst_success() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst = Address::generate(&env);
 
-    #[test]
-    fn test_reactivate_analyst_success() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst = Address::generate(&env);
+    // Initialize and deactivate
+    c.initialize_governance(&admin, &5_184_000).unwrap();
+    c.deactivate_analyst(&analyst).unwrap();
 
-        // Initialize and deactivate
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-        c.deactivate_analyst(&analyst).unwrap();
+    // Reactivate analyst
+    let result = c.reactivate_analyst(&analyst);
+    assert!(result.is_ok());
 
-        // Reactivate analyst
-        let result = c.reactivate_analyst(&analyst);
-        assert!(result.is_ok());
+    // Verify analyst is active
+    assert_eq!(c.is_analyst_active(&analyst), true);
+}
 
-        // Verify analyst is active
-        assert_eq!(c.is_analyst_active(&analyst), true);
-    }
+#[test]
+fn test_anchor_blocked_when_analyst_deactivated() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst = Address::generate(&env);
 
-    #[test]
-    fn test_anchor_blocked_when_analyst_deactivated() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst = Address::generate(&env);
+    // Initialize and deactivate analyst
+    c.initialize_governance(&admin, &5_184_000).unwrap();
+    c.deactivate_analyst(&analyst).unwrap();
 
-        // Initialize and deactivate analyst
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-        c.deactivate_analyst(&analyst).unwrap();
+    // Try to anchor - should fail
+    let result = c.try_anchor(&analyst, &h(&env, 720), &2, &5, &symbol_short!("upload"));
+    assert!(result.is_err());
+}
 
-        // Try to anchor - should fail
-        let result = c.try_anchor(&analyst, &h(&env, 720), &2, &5, &symbol_short!("upload"));
-        assert!(result.is_err());
-    }
+#[test]
+fn test_batch_anchor_blocked_when_analyst_deactivated() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst = Address::generate(&env);
 
-    #[test]
-    fn test_batch_anchor_blocked_when_analyst_deactivated() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst = Address::generate(&env);
+    // Initialize and deactivate
+    c.initialize_governance(&admin, &5_184_000).unwrap();
+    c.deactivate_analyst(&analyst).unwrap();
 
-        // Initialize and deactivate
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-        c.deactivate_analyst(&analyst).unwrap();
+    // Try to batch anchor - should fail
+    let mut reports = soroban_sdk::Vec::new(&env);
+    reports.push_back(ReportMetadata {
+        hash: h(&env, 730),
+        severity: 2,
+        findings: 5,
+        scenario: symbol_short!("upload"),
+    });
 
-        // Try to batch anchor - should fail
-        let mut reports = soroban_sdk::Vec::new(&env);
-        reports.push_back(ReportMetadata {
-            hash: h(&env, 730),
-            severity: 2,
-            findings: 5,
-            scenario: symbol_short!("upload"),
-        });
+    let result = c.try_batch_anchor(&analyst, &reports);
+    assert!(result.is_err());
+}
 
-        let result = c.try_batch_anchor(&analyst, &reports);
-        assert!(result.is_err());
-    }
+#[test]
+fn test_multisig_blocked_when_signer_deactivated() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst1 = Address::generate(&env);
+    let analyst2 = Address::generate(&env);
 
-    #[test]
-    fn test_multisig_blocked_when_signer_deactivated() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst1 = Address::generate(&env);
-        let analyst2 = Address::generate(&env);
+    // Initialize governance and deactivate analyst1
+    c.initialize_governance(&admin, &5_184_000).unwrap();
+    c.deactivate_analyst(&analyst1).unwrap();
 
-        // Initialize governance and deactivate analyst1
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-        c.deactivate_analyst(&analyst1).unwrap();
+    // Try multi-sig anchor with deactivated analyst - should fail
+    let mut signers = soroban_sdk::Vec::new(&env);
+    signers.push_back(analyst1.clone());
+    signers.push_back(analyst2);
 
-        // Try multi-sig anchor with deactivated analyst - should fail
-        let mut signers = soroban_sdk::Vec::new(&env);
-        signers.push_back(analyst1.clone());
-        signers.push_back(analyst2);
+    let metadata = ReportMetadata {
+        hash: h(&env, 740),
+        severity: 3,
+        findings: 50,
+        scenario: symbol_short!("breach"),
+    };
 
-        let metadata = ReportMetadata {
-            hash: h(&env, 740),
-            severity: 3,
-            findings: 50,
-            scenario: symbol_short!("breach"),
-        };
+    let result = c.try_anchor_multisig(&metadata, &signers, &2);
+    assert!(result.is_err());
+}
 
-        let result = c.try_anchor_multisig(&metadata, &signers, &2);
-        assert!(result.is_err());
-    }
+#[test]
+fn test_anchor_with_parent_blocked_when_deactivated() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst = Address::generate(&env);
 
-    #[test]
-    fn test_anchor_with_parent_blocked_when_deactivated() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst = Address::generate(&env);
+    // Anchor parent while active
+    let parent = h(&env, 750);
+    c.anchor(&analyst, &parent, &3, &50, &symbol_short!("breach"))
+        .unwrap();
 
-        // Anchor parent while active
-        let parent = h(&env, 750);
-        c.anchor(&analyst, &parent, &3, &50, &symbol_short!("breach"))
-            .unwrap();
+    // Initialize and deactivate
+    c.initialize_governance(&admin, &5_184_000).unwrap();
+    c.deactivate_analyst(&analyst).unwrap();
 
-        // Initialize and deactivate
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-        c.deactivate_analyst(&analyst).unwrap();
+    // Try to anchor child - should fail
+    let result = c.try_anchor_with_parent(
+        &analyst,
+        &h(&env, 751),
+        &2,
+        &10,
+        &symbol_short!("breach"),
+        &parent,
+    );
+    assert!(result.is_err());
+}
 
-        // Try to anchor child - should fail
-        let result = c.try_anchor_with_parent(
+#[test]
+fn test_revision_blocked_when_deactivated() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst = Address::generate(&env);
+
+    // Anchor original while active
+    let original = h(&env, 760);
+    c.anchor(&analyst, &original, &2, &15, &symbol_short!("audit"))
+        .unwrap();
+
+    // Initialize and deactivate
+    c.initialize_governance(&admin, &5_184_000).unwrap();
+    c.deactivate_analyst(&analyst).unwrap();
+
+    // Try to anchor revision - should fail
+    let revised = h(&env, 761);
+    let result = c.try_anchor_revision(
+        &analyst,
+        &original,
+        &revised,
+        &2,
+        &20,
+        &symbol_short!("audit"),
+        &symbol_short!("update"),
+    );
+    assert!(result.is_err());
+}
+
+// ===== Search/Index Tests =====
+
+#[test]
+fn test_get_analyst_reports_empty() {
+    let (env, c) = setup();
+    let analyst = Address::generate(&env);
+
+    let results = c.get_analyst_reports(&analyst, &10, &0);
+    assert_eq!(results.len(), 0);
+}
+
+#[test]
+fn test_get_analyst_reports_basic() {
+    let (env, c) = setup();
+    let analyst = Address::generate(&env);
+
+    // Anchor 3 reports
+    c.anchor(&analyst, &h(&env, 770), &1, &5, &symbol_short!("upload"))
+        .unwrap();
+    c.anchor(
+        &analyst,
+        &h(&env, 771),
+        &2,
+        &10,
+        &symbol_short!("port_scan"),
+    )
+    .unwrap();
+    c.anchor(&analyst, &h(&env, 772), &3, &15, &symbol_short!("brute"))
+        .unwrap();
+
+    // Get reports
+    let results = c.get_analyst_reports(&analyst, &10, &0);
+    assert_eq!(results.len(), 3);
+
+    // Verify hashes
+    assert_eq!(results.get(0).unwrap(), h(&env, 770));
+    assert_eq!(results.get(1).unwrap(), h(&env, 771));
+    assert_eq!(results.get(2).unwrap(), h(&env, 772));
+}
+
+#[test]
+fn test_get_analyst_reports_pagination() {
+    let (env, c) = setup();
+    let analyst = Address::generate(&env);
+
+    // Anchor 10 reports
+    for i in 0u8..10 {
+        c.anchor(
             &analyst,
-            &h(&env, 751),
+            &h(&env, 780 + i),
             &2,
-            &10,
+            &5,
+            &symbol_short!("upload"),
+        )
+        .unwrap();
+    }
+
+    // Get first page (limit=3, offset=0)
+    let page1 = c.get_analyst_reports(&analyst, &3, &0);
+    assert_eq!(page1.len(), 3);
+
+    // Get second page (limit=3, offset=3)
+    let page2 = c.get_analyst_reports(&analyst, &3, &3);
+    assert_eq!(page2.len(), 3);
+
+    // Get beyond available (offset=100)
+    let empty = c.get_analyst_reports(&analyst, &3, &100);
+    assert_eq!(empty.len(), 0);
+}
+
+#[test]
+fn test_get_reports_by_severity_empty() {
+    let (env, c) = setup();
+
+    let results = c.get_reports_by_severity(&1, &10, &0);
+    assert_eq!(results.len(), 0);
+}
+
+#[test]
+fn test_get_reports_by_severity_basic() {
+    let (env, c) = setup();
+    let analyst = Address::generate(&env);
+
+    // Anchor reports with different severities
+    c.anchor(&analyst, &h(&env, 800), &1, &5, &symbol_short!("upload"))
+        .unwrap();
+    c.anchor(&analyst, &h(&env, 801), &2, &10, &symbol_short!("upload"))
+        .unwrap();
+    c.anchor(&analyst, &h(&env, 802), &3, &15, &symbol_short!("upload"))
+        .unwrap();
+    c.anchor(&analyst, &h(&env, 803), &1, &3, &symbol_short!("upload"))
+        .unwrap();
+
+    // Get severity 1 reports
+    let sev1 = c.get_reports_by_severity(&1, &10, &0);
+    assert_eq!(sev1.len(), 2); // Two severity 1 reports
+
+    // Get severity 2 reports
+    let sev2 = c.get_reports_by_severity(&2, &10, &0);
+    assert_eq!(sev2.len(), 1); // One severity 2 report
+
+    // Get severity 3 reports
+    let sev3 = c.get_reports_by_severity(&3, &10, &0);
+    assert_eq!(sev3.len(), 1); // One severity 3 report
+}
+
+#[test]
+fn test_search_across_multiple_analysts() {
+    let (env, c) = setup();
+    let analyst1 = Address::generate(&env);
+    let analyst2 = Address::generate(&env);
+
+    // Analyst1 anchors 3 reports
+    for i in 0u8..3 {
+        c.anchor(
+            &analyst1,
+            &h(&env, 810 + i),
+            &2,
+            &5,
+            &symbol_short!("upload"),
+        )
+        .unwrap();
+    }
+
+    // Analyst2 anchors 2 reports
+    for i in 0u8..2 {
+        c.anchor(
+            &analyst2,
+            &h(&env, 820 + i),
+            &2,
+            &5,
+            &symbol_short!("upload"),
+        )
+        .unwrap();
+    }
+
+    // Search returns only analyst1's reports
+    let results1 = c.get_analyst_reports(&analyst1, &10, &0);
+    assert_eq!(results1.len(), 3);
+
+    // Search returns only analyst2's reports
+    let results2 = c.get_analyst_reports(&analyst2, &10, &0);
+    assert_eq!(results2.len(), 2);
+
+    // Severity search includes both
+    let all_sev2 = c.get_reports_by_severity(&2, &100, &0);
+    assert_eq!(all_sev2.len(), 5); // 3 from analyst1 + 2 from analyst2
+}
+
+#[test]
+fn test_search_with_batch_anchoring() {
+    let (env, c) = setup();
+    let analyst = Address::generate(&env);
+
+    // Batch anchor 5 reports
+    let mut reports = soroban_sdk::Vec::new(&env);
+    for i in 0u8..5 {
+        reports.push_back(ReportMetadata {
+            hash: h(&env, 830 + i),
+            severity: 1,
+            findings: (i as u32) + 1,
+            scenario: symbol_short!("upload"),
+        });
+    }
+    c.batch_anchor(&analyst, &reports).unwrap();
+
+    // Search should return all 5
+    let results = c.get_analyst_reports(&analyst, &10, &0);
+    assert_eq!(results.len(), 5);
+
+    // Severity search should return all 5
+    let sev1_results = c.get_reports_by_severity(&1, &10, &0);
+    assert_eq!(sev1_results.len(), 5);
+}
+
+#[test]
+fn test_search_with_investigation_chains() {
+    let (env, c) = setup();
+    let analyst = Address::generate(&env);
+
+    // Create investigation chain: parent + 3 children
+    let parent = h(&env, 840);
+    c.anchor(&analyst, &parent, &3, &50, &symbol_short!("breach"))
+        .unwrap();
+
+    for i in 0u8..3 {
+        c.anchor_with_parent(
+            &analyst,
+            &h(&env, 841 + i),
+            &2,
+            &(30 - (i * 10) as u32),
             &symbol_short!("breach"),
             &parent,
-        );
-        assert!(result.is_err());
+        )
+        .unwrap();
     }
 
-    #[test]
-    fn test_revision_blocked_when_deactivated() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst = Address::generate(&env);
+    // Search should return parent + 3 children = 4 total
+    let results = c.get_analyst_reports(&analyst, &10, &0);
+    assert_eq!(results.len(), 4);
 
-        // Anchor original while active
-        let original = h(&env, 760);
-        c.anchor(&analyst, &original, &2, &15, &symbol_short!("audit"))
-            .unwrap();
+    // Severity 3 should have only parent
+    let sev3 = c.get_reports_by_severity(&3, &10, &0);
+    assert_eq!(sev3.len(), 1);
 
-        // Initialize and deactivate
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-        c.deactivate_analyst(&analyst).unwrap();
+    // Severity 2 should have 3 children
+    let sev2 = c.get_reports_by_severity(&2, &10, &0);
+    assert_eq!(sev2.len(), 3);
+}
 
-        // Try to anchor revision - should fail
-        let revised = h(&env, 761);
-        let result = c.try_anchor_revision(
-            &analyst,
-            &original,
-            &revised,
-            &2,
-            &20,
-            &symbol_short!("audit"),
-            &symbol_short!("update"),
-        );
-        assert!(result.is_err());
-    }
+#[test]
+fn test_search_with_multisig() {
+    let (env, c) = setup();
+    let analyst1 = Address::generate(&env);
+    let analyst2 = Address::generate(&env);
 
-    // ===== Search/Index Tests =====
+    // Multi-sig anchor
+    let mut signers = soroban_sdk::Vec::new(&env);
+    signers.push_back(analyst1.clone());
+    signers.push_back(analyst2.clone());
 
-    #[test]
-    fn test_get_analyst_reports_empty() {
-        let (env, c) = setup();
-        let analyst = Address::generate(&env);
+    let metadata = ReportMetadata {
+        hash: h(&env, 850),
+        severity: 3,
+        findings: 100,
+        scenario: symbol_short!("breach"),
+    };
 
-        let results = c.get_analyst_reports(&analyst, &10, &0);
-        assert_eq!(results.len(), 0);
-    }
+    c.anchor_multisig(&metadata, &signers, &2).unwrap();
 
-    #[test]
-    fn test_get_analyst_reports_basic() {
-        let (env, c) = setup();
-        let analyst = Address::generate(&env);
+    // Both analysts should have the report in their index
+    let results1 = c.get_analyst_reports(&analyst1, &10, &0);
+    assert_eq!(results1.len(), 1);
 
-        // Anchor 3 reports
-        c.anchor(&analyst, &h(&env, 770), &1, &5, &symbol_short!("upload"))
-            .unwrap();
-        c.anchor(&analyst, &h(&env, 771), &2, &10, &symbol_short!("port_scan"))
-            .unwrap();
-        c.anchor(&analyst, &h(&env, 772), &3, &15, &symbol_short!("brute"))
-            .unwrap();
+    let results2 = c.get_analyst_reports(&analyst2, &10, &0);
+    assert_eq!(results2.len(), 1);
 
-        // Get reports
-        let results = c.get_analyst_reports(&analyst, &10, &0);
-        assert_eq!(results.len(), 3);
+    // Severity search should show it once (not duplicated)
+    let sev3 = c.get_reports_by_severity(&3, &10, &0);
+    assert_eq!(sev3.len(), 2); // Once per signer index
+}
 
-        // Verify hashes
-        assert_eq!(results.get(0).unwrap(), h(&env, 770));
-        assert_eq!(results.get(1).unwrap(), h(&env, 771));
-        assert_eq!(results.get(2).unwrap(), h(&env, 772));
-    }
+#[test]
+fn test_governance_allows_operations_when_active() {
+    let (env, c) = setup();
+    let admin = Address::generate(&env);
+    let analyst = Address::generate(&env);
 
-    #[test]
-    fn test_get_analyst_reports_pagination() {
-        let (env, c) = setup();
-        let analyst = Address::generate(&env);
+    // Initialize governance (not paused, analyst active by default)
+    c.initialize_governance(&admin, &5_184_000).unwrap();
 
-        // Anchor 10 reports
-        for i in 0u8..10 {
-            c.anchor(&analyst, &h(&env, 780 + i), &2, &5, &symbol_short!("upload"))
-                .unwrap();
-        }
+    // All operations should work
+    let result1 = c.anchor(&analyst, &h(&env, 860), &2, &5, &symbol_short!("upload"));
+    assert!(result1.is_ok());
 
-        // Get first page (limit=3, offset=0)
-        let page1 = c.get_analyst_reports(&analyst, &3, &0);
-        assert_eq!(page1.len(), 3);
-
-        // Get second page (limit=3, offset=3)
-        let page2 = c.get_analyst_reports(&analyst, &3, &3);
-        assert_eq!(page2.len(), 3);
-
-        // Get beyond available (offset=100)
-        let empty = c.get_analyst_reports(&analyst, &3, &100);
-        assert_eq!(empty.len(), 0);
-    }
-
-    #[test]
-    fn test_get_reports_by_severity_empty() {
-        let (env, c) = setup();
-
-        let results = c.get_reports_by_severity(&1, &10, &0);
-        assert_eq!(results.len(), 0);
-    }
-
-    #[test]
-    fn test_get_reports_by_severity_basic() {
-        let (env, c) = setup();
-        let analyst = Address::generate(&env);
-
-        // Anchor reports with different severities
-        c.anchor(&analyst, &h(&env, 800), &1, &5, &symbol_short!("upload"))
-            .unwrap();
-        c.anchor(&analyst, &h(&env, 801), &2, &10, &symbol_short!("upload"))
-            .unwrap();
-        c.anchor(&analyst, &h(&env, 802), &3, &15, &symbol_short!("upload"))
-            .unwrap();
-        c.anchor(&analyst, &h(&env, 803), &1, &3, &symbol_short!("upload"))
-            .unwrap();
-
-        // Get severity 1 reports
-        let sev1 = c.get_reports_by_severity(&1, &10, &0);
-        assert_eq!(sev1.len(), 2); // Two severity 1 reports
-
-        // Get severity 2 reports
-        let sev2 = c.get_reports_by_severity(&2, &10, &0);
-        assert_eq!(sev2.len(), 1); // One severity 2 report
-
-        // Get severity 3 reports
-        let sev3 = c.get_reports_by_severity(&3, &10, &0);
-        assert_eq!(sev3.len(), 1); // One severity 3 report
-    }
-
-    #[test]
-    fn test_search_across_multiple_analysts() {
-        let (env, c) = setup();
-        let analyst1 = Address::generate(&env);
-        let analyst2 = Address::generate(&env);
-
-        // Analyst1 anchors 3 reports
-        for i in 0u8..3 {
-            c.anchor(&analyst1, &h(&env, 810 + i), &2, &5, &symbol_short!("upload"))
-                .unwrap();
-        }
-
-        // Analyst2 anchors 2 reports
-        for i in 0u8..2 {
-            c.anchor(&analyst2, &h(&env, 820 + i), &2, &5, &symbol_short!("upload"))
-                .unwrap();
-        }
-
-        // Search returns only analyst1's reports
-        let results1 = c.get_analyst_reports(&analyst1, &10, &0);
-        assert_eq!(results1.len(), 3);
-
-        // Search returns only analyst2's reports
-        let results2 = c.get_analyst_reports(&analyst2, &10, &0);
-        assert_eq!(results2.len(), 2);
-
-        // Severity search includes both
-        let all_sev2 = c.get_reports_by_severity(&2, &100, &0);
-        assert_eq!(all_sev2.len(), 5); // 3 from analyst1 + 2 from analyst2
-    }
-
-    #[test]
-    fn test_search_with_batch_anchoring() {
-        let (env, c) = setup();
-        let analyst = Address::generate(&env);
-
-        // Batch anchor 5 reports
-        let mut reports = soroban_sdk::Vec::new(&env);
-        for i in 0u8..5 {
-            reports.push_back(ReportMetadata {
-                hash: h(&env, 830 + i),
-                severity: 1,
-                findings: (i as u32) + 1,
-                scenario: symbol_short!("upload"),
-            });
-        }
-        c.batch_anchor(&analyst, &reports).unwrap();
-
-        // Search should return all 5
-        let results = c.get_analyst_reports(&analyst, &10, &0);
-        assert_eq!(results.len(), 5);
-
-        // Severity search should return all 5
-        let sev1_results = c.get_reports_by_severity(&1, &10, &0);
-        assert_eq!(sev1_results.len(), 5);
-    }
-
-    #[test]
-    fn test_search_with_investigation_chains() {
-        let (env, c) = setup();
-        let analyst = Address::generate(&env);
-
-        // Create investigation chain: parent + 3 children
-        let parent = h(&env, 840);
-        c.anchor(&analyst, &parent, &3, &50, &symbol_short!("breach"))
-            .unwrap();
-
-        for i in 0u8..3 {
-            c.anchor_with_parent(
-                &analyst,
-                &h(&env, 841 + i),
-                &2,
-                &(30 - (i * 10) as u32),
-                &symbol_short!("breach"),
-                &parent,
-            )
-            .unwrap();
-        }
-
-        // Search should return parent + 3 children = 4 total
-        let results = c.get_analyst_reports(&analyst, &10, &0);
-        assert_eq!(results.len(), 4);
-
-        // Severity 3 should have only parent
-        let sev3 = c.get_reports_by_severity(&3, &10, &0);
-        assert_eq!(sev3.len(), 1);
-
-        // Severity 2 should have 3 children
-        let sev2 = c.get_reports_by_severity(&2, &10, &0);
-        assert_eq!(sev2.len(), 3);
-    }
-
-    #[test]
-    fn test_search_with_multisig() {
-        let (env, c) = setup();
-        let analyst1 = Address::generate(&env);
-        let analyst2 = Address::generate(&env);
-
-        // Multi-sig anchor
-        let mut signers = soroban_sdk::Vec::new(&env);
-        signers.push_back(analyst1.clone());
-        signers.push_back(analyst2.clone());
-
-        let metadata = ReportMetadata {
-            hash: h(&env, 850),
-            severity: 3,
-            findings: 100,
-            scenario: symbol_short!("breach"),
-        };
-
-        c.anchor_multisig(&metadata, &signers, &2).unwrap();
-
-        // Both analysts should have the report in their index
-        let results1 = c.get_analyst_reports(&analyst1, &10, &0);
-        assert_eq!(results1.len(), 1);
-
-        let results2 = c.get_analyst_reports(&analyst2, &10, &0);
-        assert_eq!(results2.len(), 1);
-
-        // Severity search should show it once (not duplicated)
-        let sev3 = c.get_reports_by_severity(&3, &10, &0);
-        assert_eq!(sev3.len(), 2); // Once per signer index
-    }
-
-    #[test]
-    fn test_governance_allows_operations_when_active() {
-        let (env, c) = setup();
-        let admin = Address::generate(&env);
-        let analyst = Address::generate(&env);
-
-        // Initialize governance (not paused, analyst active by default)
-        c.initialize_governance(&admin, &5_184_000).unwrap();
-
-        // All operations should work
-        let result1 = c.anchor(&analyst, &h(&env, 860), &2, &5, &symbol_short!("upload"));
-        assert!(result1.is_ok());
-
-        let mut reports = soroban_sdk::Vec::new(&env);
-        reports.push_back(ReportMetadata {
-            hash: h(&env, 861),
-            severity: 1,
-            findings: 3,
-            scenario: symbol_short!("upload"),
-        });
-        let result2 = c.batch_anchor(&analyst, &reports);
-        assert!(result2.is_ok());
-    }
+    let mut reports = soroban_sdk::Vec::new(&env);
+    reports.push_back(ReportMetadata {
+        hash: h(&env, 861),
+        severity: 1,
+        findings: 3,
+        scenario: symbol_short!("upload"),
+    });
+    let result2 = c.batch_anchor(&analyst, &reports);
+    assert!(result2.is_ok());
 }
