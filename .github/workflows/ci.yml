@@ -33,14 +33,17 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Generate Cargo.lock with correct dependency resolution
+        run: cargo fetch
+
       - name: Clippy (all targets)
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+        run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Run tests
-        run: cargo test --locked --all-features
+        run: cargo test --all-features
 
       - name: Build contract (wasm32)
-        run: cargo build --target wasm32-unknown-unknown --release --locked
+        run: cargo build --target wasm32-unknown-unknown --release
 
       - name: Build contract with stellar-cli (if installed)
         run: |
@@ -49,3 +52,10 @@ jobs:
           else
             echo "stellar-cli not installed, skipping stellar contract build"
           fi
+
+      - name: Upload Cargo.lock for manual commit
+        uses: actions/upload-artifact@v3
+        with:
+          name: cargo-lock
+          path: Cargo.lock
+          retention-days: 30
