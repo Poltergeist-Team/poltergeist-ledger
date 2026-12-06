@@ -3,6 +3,9 @@ use soroban_sdk::{contracttype, Address, BytesN, Symbol, Env};
 /// Maximum allowed findings count to prevent data corruption
 pub const MAX_FINDINGS: u32 = 1_000_000;
 
+/// Maximum reports per batch operation (limits Soroban tx size)
+pub const MAX_BATCH_SIZE: u32 = 50;
+
 /// Minimum report TTL in ledgers (~1 year at 6-sec blocks)
 pub const REPORT_TTL_LEDGERS: u32 = 5_184_000;
 /// Analyst reputation count TTL (extends on each anchor)
@@ -35,6 +38,21 @@ pub struct ReportRecord {
     /// Unix timestamp when the report was anchored on-chain
     pub anchored_at: u64,
     /// Investigation scenario type (upload, port_scan, etc.)
+    pub scenario: Symbol,
+}
+
+/// Input structure for batch anchoring operations
+/// Contains the metadata needed to anchor a single report without requiring on-chain signature verification per report
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReportMetadata {
+    /// SHA-256 hash of the investigation report (32 bytes)
+    pub hash: BytesN<32>,
+    /// Severity level (1=low, 2=medium, 3=high)
+    pub severity: u32,
+    /// Total number of findings discovered
+    pub findings: u32,
+    /// Investigation scenario type
     pub scenario: Symbol,
 }
 

@@ -13,4 +13,8 @@ pub enum AnchorError {
     InvalidFindingsCount = 3,
     /// Findings count exceeds maximum allowed (1,000,000) (error code 4)
     FindingsCountTooHigh = 4,
+    /// Batch size exceeds maximum allowed (50) (error code 5)
+    BatchSizeTooLarge = 5,
+    /// Batch is empty (error code 6)
+    BatchEmpty = 6,
 }
