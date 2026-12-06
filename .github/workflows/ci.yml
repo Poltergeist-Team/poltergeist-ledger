@@ -34,7 +34,7 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Generate Cargo.lock with correct dependency resolution
-        run: cargo fetch
+        run: cargo generate-lockfile
 
       - name: Clippy (all targets)
         run: cargo clippy --all-targets --all-features -- -D warnings
