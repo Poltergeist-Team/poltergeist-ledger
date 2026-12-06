@@ -1,10 +1,16 @@
 use soroban_sdk::contracterror;
 
+/// Errors returned by the Poltergeist Ledger contract
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[repr(u32)]
 pub enum AnchorError {
-    AlreadyAnchored    = 1,
-    InvalidSeverity    = 2,
+    /// Report with this hash already anchored; prevent duplicates (error code 1)
+    AlreadyAnchored = 1,
+    /// Severity must be 1 (low), 2 (medium), or 3 (high) (error code 2)
+    InvalidSeverity = 2,
+    /// Findings count must be greater than 0 (error code 3)
     InvalidFindingsCount = 3,
+    /// Findings count exceeds maximum allowed (1,000,000) (error code 4)
+    FindingsCountTooHigh = 4,
 }
