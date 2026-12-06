@@ -70,7 +70,83 @@ node investigation-chain.js
 
 ---
 
-### 4. Query Report by Hash
+### 4. Emergency Pause/Unpause (Phase 1) 🛡️
+
+Demonstrates governance emergency controls for admin users.
+
+```bash
+# Edit emergency-pause.js and add admin secret key
+node emergency-pause.js [command]
+
+# Commands:
+node emergency-pause.js workflow  # Full pause/unpause workflow
+node emergency-pause.js pause     # Pause contract
+node emergency-pause.js unpause   # Resume operations
+node emergency-pause.js check     # Check governance state
+```
+
+**What it does:**
+- Calls `pause()` to halt all anchor operations
+- Calls `unpause()` to resume operations
+- Calls `get_governance()` to check status
+- Demonstrates emergency incident response workflow
+
+**Use case:** Security incidents, critical bugs, scheduled maintenance, regulatory compliance.
+
+---
+
+### 5. Analyst Management (Phase 1) 👥
+
+Demonstrates analyst deactivation and reactivation controls.
+
+```bash
+# Edit analyst-management.js and add admin secret key
+node analyst-management.js [command] [analyst-address]
+
+# Commands:
+node analyst-management.js workflow <analyst>    # Full deactivate/reactivate flow
+node analyst-management.js deactivate <analyst>  # Deactivate analyst
+node analyst-management.js reactivate <analyst>  # Reactivate analyst
+node analyst-management.js check <analyst>       # Check analyst status
+node analyst-management.js bulk                  # Bulk deactivation
+```
+
+**What it does:**
+- Calls `deactivate_analyst()` to revoke permissions
+- Calls `reactivate_analyst()` to restore permissions
+- Calls `is_analyst_active()` to verify status
+- Demonstrates bulk deactivation workflow
+
+**Use case:** Remove compromised accounts, suspend policy violators, restore permissions after review.
+
+---
+
+### 6. Report Search & Discovery (Phase 1) 🔍
+
+Demonstrates report search and filtering using on-chain indices.
+
+```bash
+node report-search.js [command] [args]
+
+# Commands:
+node report-search.js dashboard              # Severity distribution
+node report-search.js analyst <address>      # Build analyst portfolio
+node report-search.js severity <1|2|3>       # Find by severity
+node report-search.js critical               # Find high-severity reports
+node report-search.js compare <addr1> <addr2>  # Compare analysts
+```
+
+**What it does:**
+- Calls `get_analyst_reports()` for paginated analyst search
+- Calls `get_reports_by_severity()` for severity filtering
+- Builds severity dashboards and analyst portfolios
+- Demonstrates pagination patterns (100 results per page)
+
+**Use case:** Analyst portfolios, severity analytics, report discovery, leaderboards.
+
+---
+
+### 7. Query Report by Hash
 
 Retrieve an anchored report's metadata.
 
@@ -87,7 +163,7 @@ node query-report.js <report-hash>
 
 ---
 
-### 5. Query Analyst Statistics
+### 8. Query Analyst Statistics
 
 Get analyst reputation metrics.
 
@@ -141,6 +217,18 @@ Findings count is 0 or exceeds 1,000,000.
 ### `ParentNotFound` (Error Code 7)
 Parent hash doesn't exist (for `anchor_with_parent`).
 - **Solution:** Anchor parent report first, then link child
+
+### `ContractPaused` (Error Code 14) 🛡️
+Contract is paused by admin (emergency halt).
+- **Solution:** Wait for admin to unpause, check status with `get_governance()`
+
+### `NotAuthorized` (Error Code 15) 🛡️
+Admin authorization required for governance operations.
+- **Solution:** Verify you're using admin account from `get_governance()`
+
+### `AnalystDeactivated` (Error Code 16) 👥
+Analyst has been deactivated by admin.
+- **Solution:** Check status with `is_analyst_active()`, contact admin for reactivation
 
 ### `Account not found`
 Testnet account has no XLM.
