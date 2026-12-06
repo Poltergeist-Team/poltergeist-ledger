@@ -1,0 +1,28 @@
+{
+  "name": "poltergeist-ledger-examples",
+  "version": "0.1.0",
+  "description": "Example scripts for interacting with Poltergeist Ledger contract",
+  "main": "index.js",
+  "scripts": {
+    "anchor:single": "node anchor-single-report.js",
+    "anchor:batch": "node batch-anchor-reports.js",
+    "anchor:chain": "node investigation-chain.js",
+    "query:report": "node query-report.js",
+    "query:analyst": "node query-analyst-stats.js"
+  },
+  "keywords": [
+    "stellar",
+    "soroban",
+    "blockchain",
+    "forensics",
+    "security"
+  ],
+  "author": "Poltergeist Team",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@stellar/stellar-sdk": "^12.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

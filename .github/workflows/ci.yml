@@ -2,16 +2,50 @@
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - dev
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - dev
 
 jobs:
-  build:
+  contracts:
+    name: Contracts (fmt, clippy, test, build)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust (stable + fmt/clippy/wasm32)
+        uses: dtolnay/rust-toolchain@stable
         with:
+          components: rustfmt, clippy
           targets: wasm32-unknown-unknown
-      - run: cargo build
+
+      - name: Cache cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (all targets)
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Run tests
+        run: cargo test --all-features
+
+      - name: Build contract (wasm32)
+        run: cargo build --target wasm32-unknown-unknown --release
+
+      - name: Build contract with stellar-cli (if installed)
+        run: |
+          if command -v stellar &> /dev/null; then
+            stellar contract build
+          else
+            echo "stellar-cli not installed, skipping stellar contract build"
+          fi

@@ -1,10 +1,14 @@
-﻿# Poltergeist Ledger
+﻿# POLTERGEIST LEDGER
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Stellar](https://img.shields.io/badge/Stellar-Network-7D00FF)](https://stellar.org)
-
+[![CI](https://github.com/Poltergeist-Team/poltergeist-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/Poltergeist-Team/poltergeist-ledger/actions/workflows/ci.yml)
 
 > Anchor investigation reports on the Stellar blockchain. Prove when an analyst completed a forensic investigation. Immutable, verifiable, low-cost.
+
+[![POLTERGEIST](./public/images/poltergeist-logo.png)](./public/images/poltergeist-logo.png)
+
+---
 
 ## The Problem
 
@@ -21,6 +25,39 @@ Poltergeist Ledger fixes this: anchor a SHA-256 hash of your report on Stellar. 
 5. **Proof** lives forever on Stellar ledger
 
 No intermediary. No signature verification. No trust required.
+
+## Features
+
+### 🚀 **Batch Operations**
+
+Anchor up to 50 reports in a single transaction, reducing fees by 10-20x for bulk audits.
+
+### 🔗 **Investigation Chains**
+
+Link follow-up reports to parent investigations, creating complete audit trails:
+
+```
+Initial breach (high severity) → Follow-up (medium) → Final verification (low)
+```
+
+### 👥 **Multi-Signature Support**
+
+Peer-reviewed investigations with 2-10 co-signers for high-risk analysis validation.
+
+### 📝 **Report Revisions**
+
+Link corrected/updated reports to originals while maintaining full version history.
+
+### 📊 **Reputation & Analytics**
+
+- Track analyst report counts
+- Analyze severity distributions
+- Calculate reputation scores
+- Build transparent leaderboards
+
+### ⏱️ **TTL Management**
+
+1-year report storage with community-driven TTL extension for critical findings.
 
 ## Use Cases
 
@@ -39,47 +76,67 @@ No intermediary. No signature verification. No trust required.
 
 ## Contract Interface
 
-| Function | Purpose | Auth |
-|----------|---------|------|
-| `anchor(analyst, hash, severity, findings, scenario)` | Record report hash on-chain | ✅ Requires |
-| `get_report(hash)` | Retrieve report record | ❌ Public |
-| `get_analyst_count(analyst)` | Get analyst's report count | ❌ Public |
+### Core Functions
+
+| Function               | Purpose                                        | Auth            |
+| ---------------------- | ---------------------------------------------- | --------------- |
+| `anchor()`             | Record single report hash on-chain             | ✅ Requires     |
+| `batch_anchor()`       | Record up to 50 reports in one transaction     | ✅ Requires     |
+| `anchor_with_parent()` | Record report linked to parent investigation   | ✅ Requires     |
+| `anchor_multisig()`    | Record report with 2+ co-signers (peer review) | ✅ Requires All |
+| `anchor_revision()`    | Link corrected/updated report to original      | ✅ Requires     |
+
+### Query Functions
+
+| Function                   | Purpose                             | Auth      |
+| -------------------------- | ----------------------------------- | --------- |
+| `get_report()`             | Retrieve report record by hash      | ❌ Public |
+| `get_analyst_count()`      | Get total reports by analyst        | ❌ Public |
+| `get_analyst_reputation()` | Get analyst reputation score        | ❌ Public |
+| `get_analyst_severity()`   | Get analyst severity distribution   | ❌ Public |
+| `refresh_report_ttl()`     | Extend report TTL before expiration | ❌ Public |
 
 ### Severity Levels
+
 - `1` = Low
 - `2` = Medium
 - `3` = High
 
 ### Investigation Scenarios
+
 `upload` | `port_scan` | `brute_force` | `data_exfiltration` | `stellar_account` | `stellar_demo`
 
 ## Deployed Contracts
 
-| Network | Contract ID | Status | Explorer |
-|---------|-------------|--------|----------|
+| Network     | Contract ID                                                | Status  | Explorer                                                                                                                   |
+| ----------- | ---------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
 | **Testnet** | `CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R` | ✅ Live | [StellarExpert](https://stellar.expert/explorer/testnet/contract/CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R) |
-| **Mainnet** | Pending audit | — | — |
+| **Mainnet** | Pending audit                                              | —       | —                                                                                                                          |
 
 ## Quick Start
 
 ### Prerequisites
+
 - Rust toolchain + `wasm32-unknown-unknown` target
 - stellar-cli (`cargo install stellar-cli`)
 - Stellar testnet account with XLM (use [Friendbot](https://developers.stellar.org/docs/build/guides/get-credentials#friendbot))
 
 ### Build
+
 ```bash
 stellar contract build
 # Output: target/wasm32-unknown-unknown/release/poltergeist_anchor_contract.wasm
 ```
 
 ### Test
+
 ```bash
 cargo test
-# Expected: 12/12 passing
+# Expected: 50+ tests passing (comprehensive test suite)
 ```
 
 ### Deploy to Testnet
+
 ```bash
 # Step 1: Create deployer key (first time only)
 stellar keys generate poltergeist --network testnet
@@ -96,6 +153,7 @@ stellar contract deploy \
 ```
 
 ### Connect to Frontend
+
 ```bash
 # In poltergeist-core or poltergeist-app repo:
 export VITE_POLTERGEIST_CONTRACT_ID=CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQOFQKBC7MBK6R
@@ -104,27 +162,30 @@ export VITE_POLTERGEIST_CONTRACT_ID=CA4KQZEIMYEUXLSA25C27KX7ROVZKK5BSWXY6UYFJ7KQ
 ## Storage Design
 
 ### Persistent Storage (User-Paid TTL)
+
 - **Key**: `Report(hash)` — indexed by SHA-256 hash
 - **Value**: `ReportRecord` with analyst, timestamp, severity, findings count
 - **TTL**: ~1 year (5,184,000 ledgers at 6-sec blocks)
 - **Cost**: Analyst pays for report storage at anchor time
 
 ### Instance Storage (Contract-Paid TTL)
+
 - **Key**: `AnalystCount(address)` — analyst reputation
 - **Value**: `u32` count of anchored reports
 - **TTL**: ~1 year (extends on every anchor)
 
 ## Error Handling
 
-| Error | Code | Meaning |
-|-------|------|---------|
-| `AlreadyAnchored` | 1 | Report hash already exists (prevent duplicates) |
-| `InvalidSeverity` | 2 | Severity must be 1, 2, or 3 |
-| `InvalidFindingsCount` | 3 | Findings must be > 0 |
+| Error                  | Code | Meaning                                         |
+| ---------------------- | ---- | ----------------------------------------------- |
+| `AlreadyAnchored`      | 1    | Report hash already exists (prevent duplicates) |
+| `InvalidSeverity`      | 2    | Severity must be 1, 2, or 3                     |
+| `InvalidFindingsCount` | 3    | Findings must be > 0                            |
 
 ## Events
 
 **`anchor` Event** (emitted on successful anchor)
+
 - **Topics**: `("anchor", analyst_address)`
 - **Data**: Full `ReportRecord` struct
 - **Use**: Off-chain indexers consume events to build analytics, leaderboards, alerting
@@ -136,8 +197,8 @@ poltergeist-ledger/
   contracts/
     anchor/
       src/
-        lib.rs         # Contract implementation + 12 tests
-        types.rs       # ReportRecord, DataKey enum
+        lib.rs         # Contract implementation + 50+ tests
+        types.rs       # Data structures & constants
         events.rs      # Event emission helpers
         errors.rs      # Error definitions
       Cargo.toml
@@ -151,29 +212,32 @@ poltergeist-ledger/
 ## Development
 
 ### Run Tests
+
 ```bash
-cargo test                    # Run all 12 tests
-cargo test -- --nocapture    # With output
+cargo test                      # Run all 50+ tests
+cargo test -- --nocapture       # With output
 cargo test test_anchor_success  # Specific test
 ```
 
 ### Lint
+
 ```bash
 cargo clippy --all-targets
 ```
 
 ### Format
+
 ```bash
 cargo fmt --check
 ```
 
 ## Related Repos
 
-| Repo | Purpose |
-|------|---------|
-| [poltergeist](https://github.com/Poltergeist-Team/poltergeist) | React frontend + backend indexer |
-| [poltergeist-kit](https://github.com/Poltergeist-Team/poltergeist-kit) | TypeScript/JavaScript SDK |
-| [poltergeist-astral](https://github.com/Poltergeist-Team/poltergeist-astral) | Indexer + analytics API |
+| Repo                                                                         | Purpose                          |
+| ---------------------------------------------------------------------------- | -------------------------------- |
+| [poltergeist](https://github.com/Poltergeist-Team/poltergeist)               | React frontend + backend indexer |
+| [poltergeist-kit](https://github.com/Poltergeist-Team/poltergeist-kit)       | TypeScript/JavaScript SDK        |
+| [poltergeist-astral](https://github.com/Poltergeist-Team/poltergeist-astral) | Indexer + analytics API          |
 
 ## Documentation
 
@@ -190,11 +254,58 @@ cargo fmt --check
 - **Responsible Disclosure**: See [SECURITY.md](SECURITY.md)
 - **Mainnet Readiness**: Post-audit only
 
+## Why Contribute?
+
+This repo participates in **[Drips Network Stellar Wave](https://www.drips.network/wave/stellar)** — contributors earn rewards for merged PRs!
+
+### Open Contribution Opportunities
+
+#### 🐛 **Good First Issues**
+
+- Add input validation tests for edge cases
+- Improve error messages for better DX
+- Add more scenario types (DDoS, phishing, etc.)
+- Document gas optimization strategies
+
+#### 🔧 **Medium Complexity**
+
+- Implement report search/filter functions
+- Add event filtering by severity/scenario
+- Build CLI tool for batch operations
+- Create TypeScript SDK integration examples
+
+#### 🚀 **Advanced Features**
+
+- Cross-contract report verification
+- Reputation-weighted analyst rankings
+- Investigation timeline visualization queries
+- Zero-knowledge proof integration for private reports
+
+#### 📚 **Documentation**
+
+- Write integration guides for different languages (Python, Go, JavaScript)
+- Create tutorial: "Anchor Your First Report"
+- Document best practices for investigation chains
+- Add diagrams for storage architecture
+
+#### 🧪 **Testing & Security**
+
+- Fuzz testing for all public functions
+- Security audit preparation
+- Gas optimization benchmarks
+- Load testing for batch operations
+
+**All contributions matter** — documentation, tests, code reviews, and feature development all qualify for Drips rewards.
+
 ## Contributing
 
 We welcome contributions from the Stellar and Drips community.
 
 **This repo participates in [Drips Network Stellar Wave](https://www.drips.network/wave/stellar)** — contributors can earn rewards for merged PRs.
+
+### Code of Conduct
+
+This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md). By participating, you agree to uphold this code.
 
 ### How to Contribute
 
@@ -212,13 +323,22 @@ We welcome contributions from the Stellar and Drips community.
 
 ## Maintainers
 
-| Maintainer | Role | Telegram |
-|------------|------|----------|
+| Maintainer                               | Role           | Telegram |
+| ---------------------------------------- | -------------- | -------- |
 | [@k-deejah](https://github.com/k-deejah) | Lead Developer | @kdeejah |
 
 ## License
 
 Apache-2.0 — See [LICENSE](LICENSE) for details.
+
+## Community & Resources
+
+- 📖 **[Getting Started Guide](GETTING_STARTED.md)** — Quick start for contributors
+- 📋 **[Code of Conduct](CODE_OF_CONDUCT.md)** — Community standards
+- 🔒 **[Security Policy](SECURITY.md)** — Responsible disclosure
+- 📂 **[Project Structure](PROJECT_STRUCTURE.md)** — Repository organization
+- 💬 **[GitHub Discussions](https://github.com/Poltergeist-Team/poltergeist-ledger/discussions)** — Ask questions
+- 🐛 **[Report Issues](https://github.com/Poltergeist-Team/poltergeist-ledger/issues)** — Bug reports & feature requests
 
 ## Contributors
 
@@ -229,5 +349,3 @@ Made with [contrib.rocks](https://contrib.rocks).
 ---
 
 **Status**: v0.1.0 — Testnet deployment live. Ready for Drips Wave program.
-
-
