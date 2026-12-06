@@ -31,8 +31,9 @@ use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Symbol};
 
 use errors::AnchorError;
 use types::{
-    DataKey, ReportMetadata, ReportRecord, RevisionLink, SeverityDistribution,
-    ANALYST_COUNT_TTL_LEDGERS, MAX_BATCH_SIZE, MAX_FINDINGS, MAX_SIGNERS, REPORT_TTL_LEDGERS,
+    AnalystStatus, DataKey, GovernanceState, ReportMetadata, ReportRecord, RevisionLink,
+    SeverityDistribution, ANALYST_COUNT_TTL_LEDGERS, MAX_BATCH_SIZE, MAX_FINDINGS,
+    MAX_SEARCH_RESULTS, MAX_SIGNERS, REPORT_TTL_LEDGERS,
 };
 
 #[contract]
@@ -83,6 +84,12 @@ impl AnchorContract {
     ) -> Result<ReportRecord, AnchorError> {
         analyst.require_auth();
 
+        // Check governance: contract paused?
+        Self::check_not_paused(&env)?;
+
+        // Check governance: analyst deactivated?
+        Self::check_analyst_active(&env, &analyst)?;
+
         // Validate severity (1=Low, 2=Medium, 3=High)
         if severity < 1 || severity > 3 {
             return Err(AnchorError::InvalidSeverity);
@@ -105,7 +112,7 @@ impl AnchorContract {
         // Create report record with current ledger timestamp
         let record = ReportRecord {
             analyst: analyst.clone(),
-            hash,
+            hash: hash.clone(),
             severity,
             findings,
             anchored_at: env.ledger().timestamp(),
@@ -145,6 +152,9 @@ impl AnchorContract {
             _ => {}
         }
         env.storage().instance().set(&severity_key, &dist);
+
+        // Update search indices
+        Self::update_indices(&env, &analyst, &hash, severity);
 
         env.storage()
             .instance()
@@ -893,7 +903,367 @@ impl AnchorContract {
 
         Ok(revised_record)
     }
+
+    // ===== Governance Functions =====
+
+    /// Initializes governance state with admin and default TTL.
+    /// Must be called once before any governance operations.
+    ///
+    /// # Arguments
+    /// * `admin` - Stellar address of the contract administrator
+    /// * `ttl_ledgers` - Default TTL in ledgers (5_184_000 ≈ 1 year)
+    ///
+    /// # Returns
+    /// Ok(()) if initialization succeeds, or error if already initialized
+    ///
+    /// # Errors
+    /// * Any governance-related errors if already set
+    ///
+    /// # Note
+    /// This function should only be called once, during contract deployment.
+    pub fn initialize_governance(
+        env: Env,
+        admin: Address,
+        ttl_ledgers: u32,
+    ) -> Result<(), AnchorError> {
+        // Check if governance already exists
+        let gov_key = DataKey::Governance;
+        if env.storage().instance().has(&gov_key) {
+            return Err(AnchorError::NotAuthorized);
+        }
+
+        // Create initial governance state
+        let gov = GovernanceState {
+            admin: admin.clone(),
+            paused: false,
+            ttl_ledgers,
+        };
+
+        env.storage().instance().set(&gov_key, &gov);
+        env.storage()
+            .instance()
+            .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
+
+        Ok(())
+    }
+
+    /// Pauses the contract, preventing new reports from being anchored.
+    /// Only the admin can call this function.
+    ///
+    /// # Arguments
+    /// * None (uses current governance state)
+    ///
+    /// # Returns
+    /// Ok(()) if pause succeeds, or error if not authorized
+    ///
+    /// # Errors
+    /// * `NotAuthorized` - Caller is not the admin
+    pub fn pause(env: Env) -> Result<(), AnchorError> {
+        // Require admin auth (admin will sign this transaction)
+        let gov_key = DataKey::Governance;
+        let mut gov: GovernanceState = env
+            .storage()
+            .instance()
+            .get(&gov_key)
+            .unwrap_or_else(|| {
+                // If no governance state exists, cannot pause
+                panic!("Governance not initialized");
+            });
+
+        // Require auth from admin
+        gov.admin.require_auth();
+
+        // Set paused flag
+        gov.paused = true;
+        env.storage().instance().set(&gov_key, &gov);
+        env.storage()
+            .instance()
+            .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
+
+        Ok(())
+    }
+
+    /// Unpauses the contract, allowing reports to be anchored again.
+    /// Only the admin can call this function.
+    ///
+    /// # Arguments
+    /// * None (uses current governance state)
+    ///
+    /// # Returns
+    /// Ok(()) if unpause succeeds, or error if not authorized
+    ///
+    /// # Errors
+    /// * `NotAuthorized` - Caller is not the admin
+    pub fn unpause(env: Env) -> Result<(), AnchorError> {
+        let gov_key = DataKey::Governance;
+        let mut gov: GovernanceState = env
+            .storage()
+            .instance()
+            .get(&gov_key)
+            .unwrap_or_else(|| {
+                panic!("Governance not initialized");
+            });
+
+        // Require auth from admin
+        gov.admin.require_auth();
+
+        // Clear paused flag
+        gov.paused = false;
+        env.storage().instance().set(&gov_key, &gov);
+        env.storage()
+            .instance()
+            .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
+
+        Ok(())
+    }
+
+    /// Gets the current governance state.
+    ///
+    /// # Returns
+    /// Current `GovernanceState` or error if not initialized
+    pub fn get_governance(env: Env) -> Result<GovernanceState, AnchorError> {
+        let gov_key = DataKey::Governance;
+        env.storage()
+            .instance()
+            .get(&gov_key)
+            .ok_or(AnchorError::NotAuthorized)  // Return error if not initialized
+    }
+
+    // ===== Analyst Deactivation Functions =====
+
+    /// Deactivates an analyst, preventing them from anchoring new reports.
+    /// Only the admin can call this function.
+    ///
+    /// # Arguments
+    /// * `analyst` - Stellar address of the analyst to deactivate
+    ///
+    /// # Returns
+    /// Ok(()) if deactivation succeeds, or error if not authorized
+    ///
+    /// # Errors
+    /// * `NotAuthorized` - Caller is not the admin
+    pub fn deactivate_analyst(env: Env, analyst: Address) -> Result<(), AnchorError> {
+        // Require admin auth
+        let gov_key = DataKey::Governance;
+        let gov: GovernanceState = env
+            .storage()
+            .instance()
+            .get(&gov_key)
+            .unwrap_or_else(|| {
+                panic!("Governance not initialized");
+            });
+
+        gov.admin.require_auth();
+
+        // Mark analyst as deactivated
+        let status_key = DataKey::AnalystStatus(analyst);
+        env.storage()
+            .instance()
+            .set(&status_key, &AnalystStatus::Deactivated);
+        env.storage()
+            .instance()
+            .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
+
+        Ok(())
+    }
+
+    /// Reactivates a previously deactivated analyst.
+    /// Only the admin can call this function.
+    ///
+    /// # Arguments
+    /// * `analyst` - Stellar address of the analyst to reactivate
+    ///
+    /// # Returns
+    /// Ok(()) if reactivation succeeds, or error if not authorized
+    ///
+    /// # Errors
+    /// * `NotAuthorized` - Caller is not the admin
+    pub fn reactivate_analyst(env: Env, analyst: Address) -> Result<(), AnchorError> {
+        // Require admin auth
+        let gov_key = DataKey::Governance;
+        let gov: GovernanceState = env
+            .storage()
+            .instance()
+            .get(&gov_key)
+            .unwrap_or_else(|| {
+                panic!("Governance not initialized");
+            });
+
+        gov.admin.require_auth();
+
+        // Mark analyst as active
+        let status_key = DataKey::AnalystStatus(analyst);
+        env.storage()
+            .instance()
+            .set(&status_key, &AnalystStatus::Active);
+        env.storage()
+            .instance()
+            .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
+
+        Ok(())
+    }
+
+    /// Checks if an analyst is active.
+    ///
+    /// # Arguments
+    /// * `analyst` - Stellar address to check
+    ///
+    /// # Returns
+    /// true if analyst is active (default), false if deactivated
+    pub fn is_analyst_active(env: Env, analyst: Address) -> bool {
+        let status_key = DataKey::AnalystStatus(analyst);
+        let status: AnalystStatus = env
+            .storage()
+            .instance()
+            .get(&status_key)
+            .unwrap_or(AnalystStatus::Active);
+
+        status == AnalystStatus::Active
+    }
+
+    // ===== Search/Index Functions =====
+
+    /// Retrieves reports anchored by a specific analyst with pagination.
+    ///
+    /// # Arguments
+    /// * `analyst` - Stellar address of analyst to query
+    /// * `limit` - Maximum number of reports to return (capped at MAX_SEARCH_RESULTS=100)
+    /// * `offset` - Number of reports to skip (for pagination)
+    ///
+    /// # Returns
+    /// Vector of report hashes for the analyst, up to limit results
+    ///
+    /// # Note
+    /// This function returns report hashes only. Use get_report() to fetch full records.
+    /// Returns up to 100 results to prevent DoS via unbounded vector return.
+    pub fn get_analyst_reports(
+        env: Env,
+        analyst: Address,
+        limit: u32,
+        offset: u32,
+    ) -> soroban_sdk::Vec<BytesN<32>> {
+        let index_key = DataKey::AnalystReports(analyst);
+        let all_reports: soroban_sdk::Vec<BytesN<32>> = env
+            .storage()
+            .instance()
+            .get(&index_key)
+            .unwrap_or_else(|| soroban_sdk::Vec::new(&env));
+
+        let mut results = soroban_sdk::Vec::new(&env);
+        let actual_limit = core::cmp::min(limit, MAX_SEARCH_RESULTS);
+
+        let start = offset as usize;
+        let end = core::cmp::min(start + actual_limit as usize, all_reports.len() as usize);
+
+        if start >= all_reports.len() as usize {
+            return results;  // Offset beyond available results
+        }
+
+        for i in start..end {
+            if let Some(hash) = all_reports.get(i as u32) {
+                results.push_back(hash);
+            }
+        }
+
+        results
+    }
+
+    /// Retrieves reports of a specific severity level with pagination.
+    ///
+    /// # Arguments
+    /// * `severity` - Severity level (1=low, 2=medium, 3=high)
+    /// * `limit` - Maximum number of reports to return (capped at MAX_SEARCH_RESULTS=100)
+    /// * `offset` - Number of reports to skip (for pagination)
+    ///
+    /// # Returns
+    /// Vector of report hashes matching the severity, up to limit results
+    ///
+    /// # Note
+    /// This function returns report hashes only. Use get_report() to fetch full records.
+    /// Returns up to 100 results to prevent DoS via unbounded vector return.
+    pub fn get_reports_by_severity(
+        env: Env,
+        severity: u32,
+        limit: u32,
+        offset: u32,
+    ) -> soroban_sdk::Vec<BytesN<32>> {
+        let index_key = DataKey::SeverityReports(severity);
+        let all_reports: soroban_sdk::Vec<BytesN<32>> = env
+            .storage()
+            .instance()
+            .get(&index_key)
+            .unwrap_or_else(|| soroban_sdk::Vec::new(&env));
+
+        let mut results = soroban_sdk::Vec::new(&env);
+        let actual_limit = core::cmp::min(limit, MAX_SEARCH_RESULTS);
+
+        let start = offset as usize;
+        let end = core::cmp::min(start + actual_limit as usize, all_reports.len() as usize);
+
+        if start >= all_reports.len() as usize {
+            return results;  // Offset beyond available results
+        }
+
+        for i in start..end {
+            if let Some(hash) = all_reports.get(i as u32) {
+                results.push_back(hash);
+            }
+        }
+
+        results
+    }
+
+    // ===== Helper function: Check pause before anchoring =====
+    fn check_not_paused(env: &Env) -> Result<(), AnchorError> {
+        let gov_key = DataKey::Governance;
+        if let Some(gov) = env.storage().instance().get::<_, GovernanceState>(&gov_key) {
+            if gov.paused {
+                return Err(AnchorError::ContractPaused);
+            }
+        }
+        Ok(())
+    }
+
+    // ===== Helper function: Check analyst active =====
+    fn check_analyst_active(env: &Env, analyst: &Address) -> Result<(), AnchorError> {
+        if !Self::is_analyst_active(env.clone(), analyst.clone()) {
+            return Err(AnchorError::AnalystDeactivated);
+        }
+        Ok(())
+    }
+
+    // ===== Helper function: Update indices =====
+    fn update_indices(env: &Env, analyst: &Address, hash: &BytesN<32>, severity: u32) {
+        // Update analyst reports index
+        let analyst_key = DataKey::AnalystReports(analyst.clone());
+        let mut analyst_reports: soroban_sdk::Vec<BytesN<32>> = env
+            .storage()
+            .instance()
+            .get(&analyst_key)
+            .unwrap_or_else(|| soroban_sdk::Vec::new(env));
+        analyst_reports.push_back(hash.clone());
+        env.storage()
+            .instance()
+            .set(&analyst_key, &analyst_reports);
+
+        // Update severity reports index
+        let severity_key = DataKey::SeverityReports(severity);
+        let mut severity_reports: soroban_sdk::Vec<BytesN<32>> = env
+            .storage()
+            .instance()
+            .get(&severity_key)
+            .unwrap_or_else(|| soroban_sdk::Vec::new(env));
+        severity_reports.push_back(hash.clone());
+        env.storage()
+            .instance()
+            .set(&severity_key, &severity_reports);
+
+        env.storage()
+            .instance()
+            .extend_ttl(100, ANALYST_COUNT_TTL_LEDGERS);
+    }
 }
+
 
 #[cfg(test)]
 mod tests {

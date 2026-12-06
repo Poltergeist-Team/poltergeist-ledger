@@ -31,4 +31,10 @@ pub enum AnchorError {
     OriginalNotFound = 12,
     /// Report already has a revision (error code 13)
     RevisionAlreadyExists = 13,
+    /// Contract is paused; anchoring disabled (error code 14)
+    ContractPaused = 14,
+    /// Not authorized to perform this operation (error code 15)
+    NotAuthorized = 15,
+    /// Analyst is deactivated; cannot anchor reports (error code 16)
+    AnalystDeactivated = 16,
 }
