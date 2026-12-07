@@ -107,4 +107,39 @@ pub enum DataKey {
     RevisionLink(BytesN<32>),
     /// Reserved for future governance/admin functions
     Admin,
+    /// Governance state (persistent storage)
+    Governance,
+    /// Analyst activation status (persistent storage)
+    AnalystStatus(Address),
+    /// Index of reports by analyst (persistent storage)
+    AnalystReports(Address),
+    /// Index of reports by severity level (persistent storage)
+    SeverityReports(u32),
 }
+
+/// Governance state for contract administration
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GovernanceState {
+    /// Administrator address with governance privileges
+    pub admin: Address,
+    /// Whether the contract is paused (halts all anchor operations)
+    pub paused: bool,
+    /// TTL for governance data in ledgers
+    pub ttl_ledgers: u32,
+    /// Ledger number when governance was last updated
+    pub last_updated: u32,
+}
+
+/// Analyst activation status
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AnalystStatus {
+    /// Analyst is active and can submit reports
+    Active,
+    /// Analyst has been deactivated by admin
+    Deactivated,
+}
+
+/// Maximum search results to prevent excessive storage reads
+pub const MAX_SEARCH_RESULTS: u32 = 100;

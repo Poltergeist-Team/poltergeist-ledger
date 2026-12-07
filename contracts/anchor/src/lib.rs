@@ -895,7 +895,7 @@ impl AnchorContract {
 
         // Update original report to point to revision
         let mut original_record: ReportRecord = original.unwrap();
-        original_record.revised_hash = Some(revised_hash);
+        original_record.revised_hash = Some(revised_hash.clone());
         env.storage()
             .persistent()
             .set(&original_key, &original_record);
@@ -974,6 +974,7 @@ impl AnchorContract {
             admin: admin.clone(),
             paused: false,
             ttl_ledgers,
+            last_updated: env.ledger().sequence(),
         };
 
         env.storage().instance().set(&gov_key, &gov);

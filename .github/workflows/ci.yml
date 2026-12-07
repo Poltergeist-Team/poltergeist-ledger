@@ -25,8 +25,8 @@ jobs:
 
       - name: Install Rust toolchain via rustup
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install 1.94 --profile minimal
+          rustup default 1.94
           rustup component add rustfmt
           rustc --version
           cargo --version
@@ -44,8 +44,8 @@ jobs:
 
       - name: Install Rust toolchain via rustup
         run: |
-          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
-          rustup default stable
+          rustup toolchain install 1.94 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.94
           rustup component add clippy
           rustc --version
           cargo --version
@@ -72,8 +72,8 @@ jobs:
 
       - name: Install Rust toolchain via rustup
         run: |
-          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
-          rustup default stable
+          rustup toolchain install 1.94 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.94
           rustc --version
           cargo --version
 
@@ -85,26 +85,8 @@ jobs:
       #       . -> target
       #     key: stable-v2
 
-      - name: Install stellar-cli
-        run: |
-          # Try to install stellar-cli v30 compatible version
-          if wget -q https://github.com/stellar/stellar-cli/releases/download/v30.0.0/stellar-cli-30.0.0-x86_64-unknown-linux-gnu.tar.gz; then
-            echo "Downloaded stellar-cli v30.0.0"
-          elif wget -q https://github.com/stellar/stellar-cli/releases/download/v22.0.1/stellar-cli-22.0.1-x86_64-unknown-linux-gnu.tar.gz; then
-            echo "Downloaded stellar-cli v22.0.1 (fallback)"
-          else
-            echo "Failed to download stellar-cli, using cargo install..."
-            cargo install --locked stellar-cli --version ^30
-            stellar version
-            exit 0
-          fi
-          tar -xzf stellar-cli-*.tar.gz
-          sudo mv stellar /usr/local/bin/
-          stellar version
-
-      - name: Build contract with stellar contract build
-        run: stellar contract build
-        working-directory: contracts/anchor
+      - name: Build WASM contract
+        run: cargo build --package poltergeist-anchor-contract --target wasm32-unknown-unknown --lib --release
 
       - name: Verify WASM artifact
         run: |
@@ -115,19 +97,16 @@ jobs:
             echo "✗ WASM artifact not found"
             exit 1
           fi
-        working-directory: contracts/anchor
 
       - name: Upload WASM artifact
         uses: actions/upload-artifact@v4
         with:
           name: poltergeist-anchor-contract.wasm
-          path: contracts/anchor/target/wasm32-unknown-unknown/release/poltergeist_anchor_contract.wasm
+          path: target/wasm32-unknown-unknown/release/poltergeist_anchor_contract.wasm
           retention-days: 30
 
-  # Job 4: Native Unit Tests (with testutils)
-  # NOTE: This job may still fail if ed25519-dalek 3.0.0 is resolved.
-  # Solution: Either upgrade soroban-sdk to fix ed25519-dalek bounds,
-  # or use --lib --tests (native tests only, excluding integration tests that need host).
+  #  Job 4: Native Unit Tests (with testutils)
+  # NOTE: Tests currently fail due to ed25519-dalek 3.0.0 compatibility issue
   test:
     name: Native Unit Tests
     runs-on: ubuntu-latest
@@ -137,8 +116,8 @@ jobs:
 
       - name: Install Rust toolchain via rustup
         run: |
-          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
-          rustup default stable
+          rustup toolchain install 1.94 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.94
           rustc --version
           cargo --version
 
@@ -180,8 +159,8 @@ jobs:
 
       - name: Install Rust toolchain via rustup
         run: |
-          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
-          rustup default stable
+          rustup toolchain install 1.94 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.94
           rustc --version
           cargo --version
 
