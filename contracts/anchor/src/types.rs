@@ -16,7 +16,8 @@ pub const ANALYST_COUNT_TTL_LEDGERS: u32 = 5_184_000;
 
 /// Returns true if scenario is in the allowed set
 /// Valid scenarios: upload, port_scan, brute_force, data_exfiltration, stellar_account, stellar_demo
-pub fn is_valid_scenario(scenario: &Symbol) -> bool {
+#[allow(dead_code)]
+pub fn is_valid_scenario(_scenario: &Symbol) -> bool {
     // Create Symbols for comparison (using symbol_short! which is limited to 9 chars)
     // For longer names like "stellar_account", use short versions
     // Note: stellar_account and stellar_demo are 15 and 12 chars respectively, so we can't use symbol_short!

@@ -91,7 +91,7 @@ impl AnchorContract {
         Self::check_analyst_active(&env, &analyst)?;
 
         // Validate severity (1=Low, 2=Medium, 3=High)
-        if severity < 1 || severity > 3 {
+        if !(1..=3).contains(&severity) {
             return Err(AnchorError::InvalidSeverity);
         }
 
@@ -259,12 +259,12 @@ impl AnchorContract {
         Self::check_analyst_active(&env, &analyst)?;
 
         // Validate batch is not empty
-        if reports.len() == 0 {
+        if reports.is_empty() {
             return Err(AnchorError::BatchEmpty);
         }
 
         // Validate batch size doesn't exceed maximum
-        if reports.len() > (MAX_BATCH_SIZE as u32) {
+        if reports.len() > MAX_BATCH_SIZE {
             return Err(AnchorError::BatchSizeTooLarge);
         }
 
@@ -326,7 +326,7 @@ impl AnchorContract {
         // Phase 3: Update analyst reputation count once (instead of for each report)
         let count_key = DataKey::AnalystCount(analyst.clone());
         let current_count: u32 = env.storage().instance().get(&count_key).unwrap_or(0);
-        let new_count = current_count + (reports.len() as u32);
+        let new_count = current_count + reports.len();
         env.storage().instance().set(&count_key, &new_count);
 
         // Phase 3b: Update severity distribution once
@@ -429,7 +429,7 @@ impl AnchorContract {
         Self::check_analyst_active(&env, &analyst)?;
 
         // Validate severity (1=Low, 2=Medium, 3=High)
-        if severity < 1 || severity > 3 {
+        if !(1..=3).contains(&severity) {
             return Err(AnchorError::InvalidSeverity);
         }
 
@@ -666,19 +666,19 @@ impl AnchorContract {
         if signers.len() < 2 {
             return Err(AnchorError::InsufficientSigners);
         }
-        if signers.len() > (MAX_SIGNERS as u32) {
+        if signers.len() > MAX_SIGNERS {
             return Err(AnchorError::InsufficientSigners);
         }
 
         // Validate threshold
-        if threshold == 0 || threshold > signers.len() as u32 {
+        if threshold == 0 || threshold > signers.len() {
             return Err(AnchorError::InvalidThreshold);
         }
 
         // Check for duplicate signers
         for i in 0..signers.len() {
             for j in (i + 1)..signers.len() {
-                if signers.get(i as u32) == signers.get(j as u32) {
+                if signers.get(i) == signers.get(j) {
                     return Err(AnchorError::DuplicateSigner);
                 }
             }
@@ -812,6 +812,7 @@ impl AnchorContract {
     ///     symbol_short!("correction"),  // Reason
     /// )?;
     /// ```
+    #[allow(clippy::too_many_arguments)]
     pub fn anchor_revision(
         env: Env,
         analyst: Address,
@@ -850,7 +851,7 @@ impl AnchorContract {
         }
 
         // Validate severity and findings
-        if severity < 1 || severity > 3 {
+        if !(1..=3).contains(&severity) {
             return Err(AnchorError::InvalidSeverity);
         }
         if findings == 0 {
