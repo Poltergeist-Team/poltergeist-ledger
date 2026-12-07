@@ -61,7 +61,6 @@ jobs:
       - name: Lint contract library (WASM target only, no testutils)
         run: cargo clippy --target wasm32-unknown-unknown --lib -- -D warnings
         working-directory: contracts/anchor
-        continue-on-error: true  # Temporary: until dependency issues are fully resolved
 
   # Job 3: Build WASM contract with stellar-cli
   build:
@@ -88,14 +87,14 @@ jobs:
 
       - name: Install stellar-cli
         run: |
-          # Try multiple sources for stellar-cli
-          if wget -q https://github.com/stellar/stellar-cli/releases/download/v22.0.1/stellar-cli-22.0.1-x86_64-unknown-linux-gnu.tar.gz; then
-            echo "Downloaded from stellar/stellar-cli v22.0.1"
-          elif wget -q https://github.com/stellar/stellar-cli/releases/download/v21.5.1/stellar-cli-21.5.1-x86_64-unknown-linux-gnu.tar.gz; then
-            echo "Downloaded from stellar/stellar-cli v21.5.1"
+          # Try to install stellar-cli v30 compatible version
+          if wget -q https://github.com/stellar/stellar-cli/releases/download/v30.0.0/stellar-cli-30.0.0-x86_64-unknown-linux-gnu.tar.gz; then
+            echo "Downloaded stellar-cli v30.0.0"
+          elif wget -q https://github.com/stellar/stellar-cli/releases/download/v22.0.1/stellar-cli-22.0.1-x86_64-unknown-linux-gnu.tar.gz; then
+            echo "Downloaded stellar-cli v22.0.1 (fallback)"
           else
-            echo "Failed to download stellar-cli, trying cargo install..."
-            cargo install --locked stellar-cli --version 22.0.1
+            echo "Failed to download stellar-cli, using cargo install..."
+            cargo install --locked stellar-cli --version ^30
             stellar version
             exit 0
           fi
@@ -106,7 +105,6 @@ jobs:
       - name: Build contract with stellar contract build
         run: stellar contract build
         working-directory: contracts/anchor
-        continue-on-error: true  # Temporary: document build issues
 
       - name: Verify WASM artifact
         run: |

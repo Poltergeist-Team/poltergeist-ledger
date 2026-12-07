@@ -5,12 +5,7 @@ members = [
 ]
 
 [workspace.dependencies]
-soroban-sdk = "22.0"
-
-# Use workspace patches to constrain problematic transitive dependencies
-# that have editions incompatible with stable Rust
-[workspace.metadata.patch.crates-io]
-# Note: This is metadata only, actual patching doesn't work for version constraints
+soroban-sdk = "30.0"
 
 [profile.release]
 opt-level = "z"
