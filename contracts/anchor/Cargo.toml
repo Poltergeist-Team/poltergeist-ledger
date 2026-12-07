@@ -17,12 +17,12 @@ ed25519-dalek = "^2"
 
 # Pin transitive dependencies to pre-edition2024 versions
 # These crates' latest versions require edition2024 (Cargo nightly feature)
-cpufeatures = "0.2"
-zeroize = { version = "1.7", default-features = false }
+cpufeatures = "< 0.3"
+zeroize = { version = "< 1.8", default-features = false }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
 # Same constraint in dev to ensure testutils compilation succeeds
 ed25519-dalek = "^2"
-cpufeatures = "0.2"
-zeroize = { version = "1.7", default-features = false }
+cpufeatures = "< 0.3"
+zeroize = { version = "< 1.8", default-features = false }
