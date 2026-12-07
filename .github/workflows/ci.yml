@@ -47,12 +47,13 @@ jobs:
           components: clippy
           targets: wasm32-unknown-unknown
 
-      - name: Cache cargo registry and build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            . -> target
-          key: stable-v2
+      # Temporarily disable cache to force fresh toolchain
+      # - name: Cache cargo registry and build artifacts
+      #   uses: Swatinem/rust-cache@v2
+      #   with:
+      #     workspaces: |
+      #       . -> target
+      #     key: stable-v2
 
       - name: Lint contract library (WASM target only, no testutils)
         run: cargo clippy --target wasm32-unknown-unknown --lib -- -D warnings
@@ -72,12 +73,13 @@ jobs:
           toolchain: stable
           targets: wasm32-unknown-unknown
 
-      - name: Cache cargo registry and build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            . -> target
-          key: stable-v2
+      # Temporarily disable cache to force fresh toolchain
+      # - name: Cache cargo registry and build artifacts
+      #   uses: Swatinem/rust-cache@v2
+      #   with:
+      #     workspaces: |
+      #       . -> target
+      #     key: stable-v2
 
       - name: Install stellar-cli
         run: |
@@ -125,12 +127,13 @@ jobs:
           toolchain: stable
           targets: wasm32-unknown-unknown
 
-      - name: Cache cargo registry and build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            . -> target
-          key: stable-v2
+      # Temporarily disable cache to force fresh toolchain
+      # - name: Cache cargo registry and build artifacts
+      #   uses: Swatinem/rust-cache@v2
+      #   with:
+      #     workspaces: |
+      #       . -> target
+      #     key: stable-v2
 
       - name: Generate Cargo.lock with unified dependency resolution
         run: cargo generate-lockfile
@@ -166,12 +169,13 @@ jobs:
           toolchain: stable
           targets: wasm32-unknown-unknown
 
-      - name: Cache cargo registry and build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            . -> target
-          key: stable-v2
+      # Temporarily disable cache to force fresh toolchain
+      # - name: Cache cargo registry and build artifacts
+      #   uses: Swatinem/rust-cache@v2
+      #   with:
+      #     workspaces: |
+      #       . -> target
+      #     key: stable-v2
 
       - name: Generate Cargo.lock with unified resolution
         run: cargo generate-lockfile
