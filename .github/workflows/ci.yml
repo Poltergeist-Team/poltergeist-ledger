@@ -23,11 +23,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (pinned)
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: stable
-          components: rustfmt
+      - name: Install Rust toolchain via rustup
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup component add rustfmt
+          rustc --version
+          cargo --version
 
       - name: Check code formatting
         run: cargo fmt --all -- --check
@@ -40,12 +42,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (pinned)
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: stable
-          components: clippy
-          targets: wasm32-unknown-unknown
+      - name: Install Rust toolchain via rustup
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustup component add clippy
+          rustc --version
+          cargo --version
 
       # Temporarily disable cache to force fresh toolchain
       # - name: Cache cargo registry and build artifacts
@@ -67,11 +70,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (pinned)
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
+      - name: Install Rust toolchain via rustup
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+          cargo --version
 
       # Temporarily disable cache to force fresh toolchain
       # - name: Cache cargo registry and build artifacts
@@ -121,11 +125,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (pinned)
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
+      - name: Install Rust toolchain via rustup
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+          cargo --version
 
       # Temporarily disable cache to force fresh toolchain
       # - name: Cache cargo registry and build artifacts
@@ -163,11 +168,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (pinned)
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
+      - name: Install Rust toolchain via rustup
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustc --version
+          cargo --version
 
       # Temporarily disable cache to force fresh toolchain
       # - name: Cache cargo registry and build artifacts
