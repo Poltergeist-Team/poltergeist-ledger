@@ -87,9 +87,17 @@ jobs:
 
       - name: Install stellar-cli
         run: |
-          set -x
-          wget -q https://github.com/stellar/stellar-cli/releases/download/v22.0.1/stellar-cli-22.0.1-x86_64-unknown-linux-gnu.tar.gz || \
-          wget -q https://github.com/stellar/js-stellar-sdk/releases/download/stellar-cli%2Fv21.5.1/stellar-cli-21.5.1-x86_64-unknown-linux-gnu.tar.gz
+          # Try multiple sources for stellar-cli
+          if wget -q https://github.com/stellar/stellar-cli/releases/download/v22.0.1/stellar-cli-22.0.1-x86_64-unknown-linux-gnu.tar.gz; then
+            echo "Downloaded from stellar/stellar-cli v22.0.1"
+          elif wget -q https://github.com/stellar/stellar-cli/releases/download/v21.5.1/stellar-cli-21.5.1-x86_64-unknown-linux-gnu.tar.gz; then
+            echo "Downloaded from stellar/stellar-cli v21.5.1"
+          else
+            echo "Failed to download stellar-cli, trying cargo install..."
+            cargo install --locked stellar-cli --version 22.0.1
+            stellar version
+            exit 0
+          fi
           tar -xzf stellar-cli-*.tar.gz
           sudo mv stellar /usr/local/bin/
           stellar version
