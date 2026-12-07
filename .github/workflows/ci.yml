@@ -52,6 +52,7 @@ jobs:
         with:
           workspaces: |
             . -> target
+          key: stable-v2
 
       - name: Lint contract library (WASM target only, no testutils)
         run: cargo clippy --target wasm32-unknown-unknown --lib -- -D warnings
@@ -76,6 +77,7 @@ jobs:
         with:
           workspaces: |
             . -> target
+          key: stable-v2
 
       - name: Install stellar-cli
         run: |
@@ -128,6 +130,7 @@ jobs:
         with:
           workspaces: |
             . -> target
+          key: stable-v2
 
       - name: Generate Cargo.lock with unified dependency resolution
         run: cargo generate-lockfile
@@ -168,6 +171,7 @@ jobs:
         with:
           workspaces: |
             . -> target
+          key: stable-v2
 
       - name: Generate Cargo.lock with unified resolution
         run: cargo generate-lockfile
