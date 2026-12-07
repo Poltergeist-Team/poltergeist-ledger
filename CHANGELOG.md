@@ -2,7 +2,27 @@
 
 All notable changes to the Poltergeist Smart Contract are documented here.
 
-## [0.2.0] - 2026-12-05
+## [0.2.0] - 2026-12-07
+
+### 🚀 Major: Upgraded to soroban-sdk v30.0
+
+**BREAKING CHANGE (Dependencies Only)**
+- Upgraded from soroban-sdk v22.0 to v30.0 (Protocol 30, Bell)
+- **No code changes required** - SDK v30 is backward compatible
+- Resolves all edition2024 dependency conflicts permanently
+- Enables Protocol 30 features and improvements
+
+**Benefits:**
+- ✅ No more CI dependency errors
+- ✅ Modern SDK with latest features
+- ✅ Better performance and bug fixes
+- ✅ Future-proof dependency management
+- ✅ Support for Protocol 30 (Bell)
+
+**Migration:**
+- Contracts built with this version require SDK v30
+- Testnet: Ready to deploy
+- Mainnet: Deploy after Protocol 30 upgrade
 
 ### 🛡️ Phase 1: Governance & Discovery
 
